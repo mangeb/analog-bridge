@@ -68,3 +68,34 @@ test('both committed demo logs open with vacuum the right way round', () => {
     assert.equal(l.n, 1405, f); assert.ok(l.ch.vac.every(v => !(v < -1)), f); assert.equal(Core.pulls(l, 0, l.n - 1, T).some(p => p.side > 0), false, f);
   }
 });
+
+// ── Gears: a made-up manual drive where the true gear is known at every row
+function manualDrive({ lag = .4, scale = 1, seed = 3, wheel = false } = {}) {
+  let s = seed; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, G = [2.87, 1.89, 1.28, 1, .64], K = 88 * 3.73 / 7.316, dt = .08;
+  const truth = [], rows = [], V = []; let v = 0, g = 1, rpm = 900, target = 30, hold = 0, clutch = 0, coast = false;
+  for (let i = 0; i < 9000; i++) {
+    if (hold <= 0) { target = [0, 15, 30, 45, 65, 75, 35][Math.floor(rnd() * 7)]; hold = 8 + rnd() * 20; coast = rnd() < .25; }
+    hold -= dt; const a = Math.max(-7, Math.min(6, target - v)); v = Math.max(0, v + a * dt * (clutch > 0 ? .1 : 1));
+    const road = v * K * G[g - 1];
+    if (clutch <= 0) { const want = road > (a > 3 ? 4800 : 2600) && g < 5 ? g + 1 : road < 1300 && g > 1 ? g - 1 : g; if (want !== g) { g = want; clutch = .7; } }
+    const engaged = clutch <= 0 && v > 3 && !(coast && a < -1 && v < 40);
+    rpm = Math.max(850, engaged ? v * K * G[g - 1] : rpm + ((clutch > 0 ? Math.max(900, v * K * G[g - 1] * .8) : 900) - rpm) * .12); clutch -= dt;
+    V.push(v); truth.push(engaged ? g : 0);
+    const gps = i % 3 && i ? rows[i - 1][1] : V[Math.max(0, i - Math.round(lag / dt))] / scale + rnd() * .4 - .2;
+    rows.push([(i * dt).toFixed(3), gps, Math.round(rpm * (1 + (rnd() - .5) * .01) / 10) * 10, wheel ? v / scale + rnd() * .4 : 0]);
+  }
+  return { truth, log: Core.parse('time,speed,rpm,vss\n(s),(mph),(rpm),(mph)\n' + rows.map(r => r.join()).join('\n'))[0] };
+}
+test('gears match the true gear, through GPS delay and a wrong tire size', () => {
+  for (const o of [{}, { lag: .8 }, { lag: 0 }, { scale: 1.05 }, { scale: .93, seed: 9 }, { wheel: true }]) {
+    const { truth, log } = manualDrive(o), r = Core.gears(log, Core.defaultCar()); let shown = 0, right = 0, inGear = 0, out = 0, wrong = 0;
+    truth.forEach((g, i) => { if (r.gear[i]) { shown++; if (r.gear[i] === g) right++; } if (g) inGear++; else { out++; if (r.gear[i]) wrong++; } });
+    const name = JSON.stringify(o); assert.ok(right / shown > .97, name + ' shown right'); assert.ok(right / inGear > .93, name + ' found'); assert.ok(wrong / out < .1, name + ' out of gear');
+    near(r.fit, (o.scale || 1) - 1, .015); assert.equal(r.source, o.wheel ? 'wheel speed' : 'GPS speed');
+  }
+});
+test('no gear is guessed without RPM or without speed', () => {
+  const [l] = Core.parse(firmware(200)), car = Core.defaultCar();
+  assert.match(Core.gears({ ...l, ch: { rpm: l.ch.rpm } }, car).why, /no usable speed/); assert.match(Core.gears({ ...l, ch: { speed: l.ch.speed } }, car).why, /no RPM/);
+});
+test('tire sizes', () => { near(Core.tireFeet('235/70R15'), 7.317, .005); near(Core.tireFeet('28'), 7.33, .005); assert.ok(Number.isNaN(Core.tireFeet('big'))); });

@@ -26,7 +26,7 @@ LogWorks `.log` and `.dif` files are binary: export them as CSV first.
 ## How data is treated
 
 - Vacuum is shown as a positive number, whichever sign the file uses.
-- RPM is only ever the logged value. Nothing is estimated from speed.
+- RPM is only ever the logged value, never estimated from speed.
 - Gauge or GPS readings flagged as lost are gaps, not zeros.
 - An AFR sensor that draws a dead straight line for 20 s is treated as failed and left out.
 - A reading of 7.35 AFR is a sensor warming up and is left out. Readings of 20 and up are left out of the table and state averages.
@@ -34,6 +34,18 @@ LogWorks `.log` and `.dif` files are binary: export them as CSV first.
 - The `coolant` column is labelled oil temp, because that is what the gauge on it measures.
 
 Default AFR targets and vacuum limits are in `STATES` at the top of the script. Targets can be changed in Fuel, and the browser remembers them.
+
+## Gear
+
+The gear comes from the ratio of logged RPM to speed, using the ratios, axle and tire in Car setup (defaults from `docs/tuning/tuning-log.md`). It needs both channels. Wheel speed is used if it agrees with GPS, otherwise GPS speed, corrected for its delay. A steady ratio within 7% of a gear counts as that gear. Clutch in, neutral and shifts show as no gear. If the whole drive sits a few percent off the setup, Overview says so: usually a tire size.
+
+Coasting in neutral near 1200 rpm at a speed that happens to fit a gear can still show that gear.
+
+Checked against a made-up drive with known gears: over 97% of the gears shown were right, and at least 93% of the time in gear was found. Not yet checked against a real drive with speed.
+
+## Engine sound
+
+Off until switched on. Firing order 1-8-4-3-6-5-7-2 split over two banks, pitch from logged RPM, load from vacuum, with crackle on a closed throttle.
 
 ## Tests
 

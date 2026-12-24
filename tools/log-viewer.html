@@ -31,6 +31,10 @@ table { border-collapse: collapse; width: 100%; font-size: 15px } th { font-weig
 td, th { padding: 7px 10px 7px 0 } tbody tr { border-top: 1px solid var(--line) } .n { font-family: var(--num); font-variant-numeric: tabular-nums; text-align: right }
 .scroll { overflow-x: auto }
 
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); padding: 20px; width: min(440px, calc(100vw - 24px)) } dialog::backdrop { background: rgb(0 0 0 / .5) }
+#car label { display: grid; gap: 4px; font-size: 14px; color: var(--dim) } #car input { width: 100%; font-size: 16px; min-height: 40px; border: 1px solid var(--line); border-radius: 6px; background: var(--faint); padding: 4px 8px } #ratios { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 12px 0 } #car .bar { margin: 16px 0 0 } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px } #carBad { color: var(--warn); margin-top: 10px }
+#gear { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--ink); display: grid; place-items: center; font: 600 24px/1 var(--num) } #gear.none { border-color: var(--line); color: var(--dim) }
+#sound { display: flex; gap: 6px; align-items: center } #sound input { width: 72px; accent-color: var(--ink) } #sound button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) }
 header { background: #141516; color: #f4f3f1; display: flex; align-items: center; gap: 6px 20px; padding: 0 16px; flex-wrap: wrap }
 header nav { display: flex; order: 0 } nav button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: #a9abae; min-height: 52px; padding: 3px 14px 0; font-weight: 500 }
 nav button:hover { color: #fff } nav button[aria-selected=true] { color: #fff; border-color: #fff }
@@ -59,7 +63,7 @@ section { background: var(--panel); border-radius: 8px; padding: 16px }
 #timeline { height: 100%; display: flex; flex-direction: column; gap: 10px } #chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center }
 #chips button { border-radius: 18px; color: var(--dim) } #chips button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) } #chips small { margin-left: auto }
 #strips { flex: 1; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto }
-.strip { flex: 1 0 84px; display: grid; grid-template-columns: 148px 1fr; background: var(--panel); border-radius: 6px; overflow: hidden }
+.strip { flex: 1 0 72px; display: grid; grid-template-columns: 148px 1fr; background: var(--panel); border-radius: 6px; overflow: hidden }
 .strip > div { padding: 8px 12px; overflow: hidden } .strip h3 { color: var(--dim); font-weight: 500; font-size: 14px }
 .val { font: 600 22px/1.15 var(--num); font-variant-numeric: tabular-nums; display: flex; gap: 6px; align-items: baseline; white-space: nowrap } .val i { font: 400 13px Barlow, sans-serif; color: var(--dim) } .val::before { content: ""; width: 10px; height: 3px; background: var(--c); align-self: center; flex: none }
 canvas { display: block; width: 100%; height: 100%; touch-action: pan-y } .strip canvas { cursor: crosshair; height: 100% } .hold { position: relative; padding: 0 !important; min-height: 0 } .hold canvas { position: absolute; inset: 0 }
@@ -78,15 +82,15 @@ canvas { display: block; width: 100%; height: 100%; touch-action: pan-y } .strip
 #map { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 300px; height: 100% } #map section { display: flex; flex-direction: column } #map .hold { flex: 1; min-height: 260px } #route { cursor: grab } #map aside { display: grid; gap: 16px; align-content: start } #map .sq { aspect-ratio: 1; flex: none; min-height: 0 }
 .zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px } .zoom button { width: 40px; min-height: 40px; padding: 0; font-size: 20px } .attr { position: absolute; right: 4px; bottom: 2px; font-size: 13px; background: var(--panel); padding: 0 4px }
 
-footer { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px; display: grid; grid-template-columns: auto auto 1fr auto; gap: 6px 14px; align-items: center }
+footer { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px; display: grid; grid-template-columns: auto auto auto 1fr auto; gap: 6px 14px; align-items: center }
 #play { width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center } #play svg { fill: currentColor } #clock { font: 600 20px/1.1 var(--num); font-variant-numeric: tabular-nums; min-width: 84px } #clock small { display: block; font: 400 13px Barlow, sans-serif }
 #mini { height: 48px; position: relative; cursor: pointer; touch-action: none } #mini canvas { touch-action: none } #now { grid-column: 1 / -1; display: flex; gap: 4px 20px; flex-wrap: wrap; font-size: 14px; color: var(--dim) } #now b { font: 600 17px var(--num); font-variant-numeric: tabular-nums; color: var(--ink) }
-footer > div:last-of-type { display: flex; gap: 6px }
+#tools { display: flex; gap: 6px; align-items: center }
 
 @media (max-width: 900px) { #overview .two, #fuel .two { grid-template-columns: minmax(0, 1fr) } #map { grid-template-columns: minmax(0, 1fr); height: auto } #map .hold { min-height: 46vh } #map .sq { min-height: 0; max-width: 340px } }
 @media (max-width: 640px) { main { padding: 10px } header { padding: 0 10px } header nav { order: 2; width: 100% } nav button { flex: 1; padding: 0 2px; min-height: 44px } #file { width: 100% } #title { flex: 1 } section { padding: 14px 12px }
   .strip { grid-template-columns: 92px 1fr; flex-basis: 78px } .strip > div { padding: 6px 8px } .val { font-size: 19px } #chips { flex-wrap: nowrap; overflow-x: auto } #chips button { flex: none } #chips small { display: none }
-  #save { display: none } footer > div:last-of-type { justify-self: end } footer { grid-template-columns: auto 1fr auto; padding: 6px 10px } #mini { grid-column: 1 / -1; order: 3; height: 40px } #now { order: 4; gap: 2px 14px } #finds button, #finds div { grid-template-columns: 56px 1fr auto } }
+  #save { display: none } #tools { justify-self: end } #sound input { display: none } #tools button, #tools select { padding: 4px 6px; font-size: 14px; white-space: nowrap } footer { grid-template-columns: auto auto 1fr auto; gap: 6px 10px; padding: 6px 10px } #clock { min-width: 62px } #mini { grid-column: 1 / -1; order: 3; height: 40px } #now { order: 4; gap: 2px 14px } #finds button, #finds div { grid-template-columns: 56px 1fr auto } }
 </style>
 </head>
 <body>
@@ -97,7 +101,7 @@ footer > div:last-of-type { display: flex; gap: 6px }
     <button role="tab" id="tab-fuel" aria-controls="fuel">Fuel</button>
     <button role="tab" id="tab-map" aria-controls="map">Map</button>
   </nav>
-  <div id="file"><span id="title"></span><select id="session" aria-label="Session" hidden></select><button id="open">Open log</button><input type="file" id="pick" accept=".csv,.CSV,.txt,.msl,.log,.dif" hidden></div>
+  <div id="file"><span id="title"></span><select id="session" aria-label="Session" hidden></select><button id="carOpen">Car setup</button><button id="open">Open log</button><input type="file" id="pick" accept=".csv,.CSV,.txt,.msl,.log,.dif" hidden></div>
 </header>
 <div id="msg" role="alert" hidden><span></span><button>Close</button></div>
 <main>
@@ -135,11 +139,17 @@ footer > div:last-of-type { display: flex; gap: 6px }
     <aside><section id="ggBox"><h2>G-forces</h2><div class="hold sq"><canvas id="gg"></canvas></div><small id="ggText"></small></section></aside>
   </div>
 </main>
+<dialog id="car" aria-labelledby="carHead"><form method="dialog"><h2 id="carHead">Car setup</h2><p class="dim">Used to work out the gear from RPM and speed.</p>
+  <div id="ratios"></div>
+  <div class="pair"><label>Rear axle<input id="axle" inputmode="decimal"></label><label>Tire size<input id="tire" placeholder="235/70R15"></label></div>
+  <p id="carBad" role="alert" hidden></p>
+  <div class="bar"><button type="button" id="carReset">Reset</button><span><button value="cancel" formnovalidate>Cancel</button> <button type="button" class="solid" id="carSave">Save</button></span></div></form></dialog>
 <footer hidden>
   <button id="play" aria-label="Play"></button>
+  <div id="gear" role="img"></div>
   <div id="clock"></div>
   <div id="mini"><canvas aria-label="Whole drive. Click to move, drag to zoom."></canvas></div>
-  <div><select id="rate" aria-label="Replay speed"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option></select><button id="whole">Whole drive</button><button id="save">Save part as CSV</button></div>
+  <div id="tools"><span id="sound"><button id="snd" aria-pressed="false">Sound</button><input type="range" id="vol" min="0" max="100" value="60" aria-label="Volume"></span><select id="rate" aria-label="Replay speed"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option></select><button id="whole">Whole drive</button><button id="save">Save part as CSV</button></div>
   <div id="now"></div>
 </footer>
 <script>
@@ -156,6 +166,13 @@ const Core = (() => {
     decel:  { label: 'Off throttle',   range: 'over 18 inHg',    target: null },
     off:    { label: 'Engine off',     range: 'under 400 rpm',   target: null },
   };
+  // docs/tuning/tuning-log.md: Tremec TKO 600, 3.73 rear axle, 235/70R15 tires
+  const defaultCar = () => ({ gears: [2.87, 1.89, 1.28, 1.00, .64], axle: 3.73, tire: '235/70R15' });
+  // Distance per turn in feet, from a size such as 235/70R15 or a height in inches such as 28
+  function tireFeet(size) {
+    const m = /^\s*P?(\d{3})\s*\/\s*(\d{2})\s*Z?R?-?\s*(\d{2})\s*$/i.exec(size), h = m ? +m[3] + 2 * m[1] * m[2] / 100 / 25.4 : /^\s*\d{2}(\.\d+)?\s*"?\s*$/.test(size) ? parseFloat(size) : NaN;
+    return h * Math.PI / 12;
+  }
   const ORDER = ['wot', 'heavy', 'mod', 'light', 'idle', 'decel', 'off'];
   const AFR_FLOOR = 7.4;    // Innovate gauges sit at 7.35 while the sensor warms up
   const AFR_LEAN_END = 20;  // past this the sensor reads air, not mixture: no use in averages
@@ -428,6 +445,58 @@ const Core = (() => {
     end(); return out;
   }
 
+  // Which gear, from the ratio between engine and road speed. The gearbox is manual, so with the
+  // clutch in, in neutral or mid-shift that ratio fits no gear or keeps moving, and the answer is 0.
+  function gears(log, car) {
+    const { rpm, speed, vss } = log.ch, n = log.n, out = { gear: new Uint8Array(n), why: '', fit: NaN, lag: 0, source: '' };
+    if (!rpm) return { ...out, why: 'There is no RPM in this log, so the gear cannot be worked out.' };
+    let road = speed, wheel = false;
+    if (vss) {        // wheel speed reacts at once and includes wheelspin, but only trust it if it matches GPS
+      const r = []; if (speed) for (let i = 0; i < n; i += 5) if (speed[i] > 15 && vss[i] > 1) r.push(vss[i] / speed[i]);
+      const m = median(r); if (!speed || (r.length > 20 && Math.abs(m - 1) < .1)) { road = vss; wheel = true; }
+    }
+    if (!road) return { ...out, why: 'There is no usable speed in this log, so the gear cannot be worked out.' };
+    const turn = tireFeet(car.tire) / 88 / car.axle, ln = car.gears.map(Math.log), w = Math.max(2, Math.round(.4 / log.dt));
+    if (!(turn > 0) || ln.some(v => !isFinite(v))) return { ...out, why: 'Check the gear ratios, axle and tire in Car setup.' };
+    const v = smooth(road, wheel ? 1 : 2), r = smooth(rpm, 1);
+    // GPS speed runs late. Shift it by each likely delay, and allow for tires or gauges being a little off,
+    // then keep the pair that puts most of the drive on a real gear.
+    const ratio = lag => { const q = new Float64Array(n).fill(NaN); for (let i = 0; i + lag < n; i++) if (road[i + lag] === road[i + lag] && rpm[i] === rpm[i] && v[i + lag] > 4 && r[i] > 700) q[i] = Math.log(r[i] / v[i + lag] * turn); return q; };
+    const steady = q => { const ok = new Uint8Array(n); for (let i = w; i < n - w; i++) { let lo = Infinity, hi = -Infinity; for (let j = i - w; j <= i + w; j++) { if (!(q[j] === q[j])) { lo = -Infinity; break; } if (q[j] < lo) lo = q[j]; if (q[j] > hi) hi = q[j]; } if (hi - lo < .07) ok[i] = 1; } return ok; };
+    const nearest = x => { let b = 0; for (let k = 1; k < ln.length; k++) if (Math.abs(x - ln[k]) < Math.abs(x - ln[b])) b = k; return b; };
+    let best = { score: -1 };
+    for (let lag = 0; lag <= (wheel ? 0 : Math.round(1.2 / log.dt)); lag++) {
+      const q = ratio(lag), ok = steady(q);
+      for (let s = -12; s <= 12; s++) {
+        const off = s / 100; let score = 0;
+        for (let i = 0; i < n; i += 3) if (ok[i] && r[i] > 1150) { const d = Math.abs(q[i] + off - ln[nearest(q[i] + off)]); if (d < .04) score += 1 - d / .04; }
+        score *= 1 - Math.abs(off) * .5;                       // between equal fits, believe the car setup
+        if (score > best.score) best = { score, lag, off, q, ok };
+      }
+    }
+    if (best.score < 40) best.off = 0;                         // too little driving to correct anything
+    const { q, off } = best, raw = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!best.ok[i]) continue;
+      const k = nearest(q[i] + off);
+      // At idle speed the engine may just be ticking over while the car coasts, so only 1st is believed there
+      if (Math.abs(q[i] + off - ln[k]) < .07 && (r[i] >= 1150 || k === 0)) raw[i] = k + 1;
+    }
+    for (let i = 0; i < n;) {      // a real gear holds; a passing match does not
+      let j = i; while (j < n && raw[j] === raw[i]) j++;
+      if (raw[i] && log.t[j - 1] - log.t[i] >= .4) {
+        // steadiness needed a margin on both sides, so grow back into rows that still fit this gear
+        const g = raw[i], fits = k => k >= 0 && k < n && Math.abs(q[k] + off - ln[g - 1]) < .05; let x = i, y = j - 1;
+        for (let k = 0; k < w && fits(x - 1); k++) x--; for (let k = 0; k < w && fits(y + 1); k++) y++;
+        for (let k = x; k <= y; k++) out.gear[k] = g;
+      }
+      i = j;
+    }
+    out.fit = Math.exp(-off) - 1; out.lag = best.lag * log.dt; out.source = wheel ? 'wheel speed' : 'GPS speed';
+    if (!out.gear.some(g => g)) out.why = 'RPM and speed never matched a gear. Check the ratios, axle and tire in Car setup.';
+    return out;
+  }
+
   function pulls(log, i0, i1, targets) {
     return runs(log, i0, i1, i => log.state[i] === 'wot', .8).map(([a, b]) => {
       const p = { a, b, t: log.t[a], dur: log.t[b] - log.t[a], afr: {}, lean: {} };
@@ -438,6 +507,7 @@ const Core = (() => {
         let m = -Infinity; for (let i = a; i <= b; i++) if (log.ch[k][i] > m) m = log.ch[k][i];
         p.lean[k] = m > 0 ? m : NaN;
       }
+      if (log.gears) { const c = {}; for (let i = a; i <= b; i++) { const g = log.gears.gear[i]; if (g) c[g] = (c[g] || 0) + 1; } p.gears = Object.keys(c).filter(g => c[g] * log.dt > .4).map(Number); }
       p.side = Math.max(...sensors(log).map(k => p.afr[k] > targets.wot[1] + .3 ? 1 : 0), 0) ||
                Math.min(...sensors(log).map(k => p.afr[k] < targets.wot[0] - .3 ? -1 : 0), 0);
       // the average can be fine and still hide a lean spike as the throttle opens
@@ -565,9 +635,84 @@ const Core = (() => {
     return d;
   }
   const defaultTargets = () => Object.fromEntries(ORDER.map(k => [k, STATES[k].target && [...STATES[k].target]]));
-  return { STATES, ORDER, NAMES, GRID, AFR_LEAN_END, parse, at, avg, usable, sensors, pulls, byState, fuelTable, cellOf, cellTarget, findings, distance, defaultTargets, pct, median };
+  return { STATES, ORDER, NAMES, GRID, AFR_LEAN_END, parse, at, avg, usable, sensors, pulls, byState, fuelTable, cellOf, cellTarget, findings, distance, defaultTargets, defaultCar, tireFeet, gears, pct, median };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
+</script>
+<script>
+// ───────── Engine sound. A cross-plane V8 built from its firing order: each cylinder is one exhaust
+// pulse, sent to its own bank. The pulses follow RPM, while the pipe's own resonances stay put.
+const EngineSound = (() => {
+  const LEFT = [1, 0, 0, 1, 0, 1, 1, 0];        // firing order 1-8-4-3-6-5-7-2, odd cylinders on the left bank
+  const REF = 1000, CYCLES = 24;                // the loop is 24 engine cycles recorded at 1000 rpm
+
+  // rough: how uneven each firing is. The big cam lopes at idle and cleans up with RPM.
+  function loop(ctx, rough, seed) {
+    const cyc = 120 / REF, len = Math.round(CYCLES * cyc * ctx.sampleRate), buf = ctx.createBuffer(2, len, ctx.sampleRate), ch = [buf.getChannelData(0), buf.getChannelData(1)];
+    let s = seed; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647 * 2 - 1;
+    const cyl = LEFT.map(() => 1 + rnd() * .07);
+    for (let c = 0; c < CYCLES; c++) {
+      const lope = 1 + rough * .45 * Math.sin(2 * Math.PI * c / 4) + rough * .25 * rnd();
+      for (let k = 0; k < 8; k++) {
+        const at = (c + k / 8 + rnd() * rough * .012) * cyc * ctx.sampleRate, amp = cyl[k] * Math.max(.15, lope + rough * .3 * rnd()), out = ch[LEFT[k] ? 0 : 1];
+        const rise = .0004 * ctx.sampleRate, fall = .003 * ctx.sampleRate, n = Math.round(fall * 6);
+        for (let i = 0; i < n; i++) {
+          const env = (1 - Math.exp(-i / rise)) * Math.exp(-i / fall), j = ((Math.round(at) + i) % len + len) % len;
+          out[j] += amp * env * (1 + .22 * rnd()) - amp * .45 * Math.exp(-(((i - fall * 3.2) / fall) ** 2));   // pressure pulse, then the pull behind it
+        }
+      }
+    }
+    for (const d of ch) { let m = 0; for (const v of d) m += v; m /= len; for (let i = 0; i < len; i++) d[i] -= m; }
+    return buf;
+  }
+  function hiss(ctx) { const b = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
+
+  function build(ctx) {
+    const G = v => { const g = ctx.createGain(); g.gain.value = v; return g; }, F = (type, f, q, gain) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (gain) b.gain.value = gain; return b; };
+    const chain = (...n) => { for (let i = 1; i < n.length; i++) n[i - 1].connect(n[i]); return n[n.length - 1]; };
+    const src = [loop(ctx, 1, 11), loop(ctx, .16, 23)].map(b => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; return s; });
+    const lopey = G(1), clean = G(0), sum = G(1); chain(src[0], lopey, sum); chain(src[1], clean, sum);
+    // two banks through slightly different pipes, joined by the H-pipe
+    const split = ctx.createChannelSplitter(2), join = ctx.createChannelMerger(2), tone = [];
+    sum.connect(split);
+    [[92, 176, 415], [99, 188, 450]].forEach((f, i) => {
+      const lp = F('lowpass', 900, .6); tone.push(lp);
+      const first = F('highpass', 32, .7); split.connect(first, i);
+      chain(first, F('peaking', f[0], 1.6, 9), F('peaking', f[1], 1.8, 6), F('peaking', f[2], 1.4, 5), F('highshelf', 650, .7, 8), lp);   // the shelf keeps it audible on phone speakers
+      const cross = ctx.createDelay(.05); cross.delayTime.value = .0035; const c = G(.38);
+      lp.connect(join, 0, i); chain(lp, cross, c).connect(join, 0, 1 - i);
+    });
+    const drive = G(1), shape = ctx.createWaveShaper(), curve = new Float32Array(1025); for (let i = 0; i < 1025; i++) curve[i] = Math.tanh((i / 512 - 1) * 2.2); shape.curve = curve; shape.oversample = '2x';
+    const body = G(0), master = G(0), limit = ctx.createDynamicsCompressor(); limit.threshold.value = -10; limit.ratio.value = 6;
+    chain(join, drive, shape, body, master, limit, ctx.destination);
+    // air through the carburettor, and the crackle on a closed throttle
+    const noise = ctx.createBufferSource(); noise.buffer = hiss(ctx); noise.loop = true;
+    const intake = F('bandpass', 420, .8), air = G(0); chain(noise, intake, air, master);
+    const popTone = F('bandpass', 700, .9), pops = G(0); chain(noise, popTone, pops, body);
+    [...src, noise].forEach(s => s.start());
+    let nextPop = 0;
+    return {
+      master,
+      // rpm and vacuum as logged. rpm that is missing or zero fades the engine out.
+      set(rpm, vac, quick) {
+        const t = ctx.currentTime, tc = quick ? .005 : .045, to = (p, v) => p.setTargetAtTime(v, t, tc);
+        if (!(rpm > 250)) { to(body.gain, 0); to(air.gain, 0); to(pops.gain, 0); return; }
+        const load = vac === vac && vac !== undefined ? Math.max(0, Math.min(1, 1 - vac / 17)) : .4, high = Math.min(1, Math.max(0, (rpm - 900) / 1100)), rev = Math.min(1, rpm / 6000);
+        for (const s of src) to(s.playbackRate, rpm / REF);
+        to(lopey.gain, (1 - high) * .9); to(clean.gain, .25 + high * .75);
+        for (const f of tone) to(f.frequency, 480 + 1500 * load * load + 1700 * rev * (.35 + .65 * load));
+        to(drive.gain, .55 + 1.1 * load + .5 * rev); to(body.gain, .34 + .42 * load + .2 * rev);
+        to(air.gain, .16 * load * load * (.3 + rev)); to(intake.frequency, 260 + 520 * rev);
+        if (vac > 17 && rpm > 1900 && t > nextPop) {
+          const a = .5 + Math.random() * 1.3; nextPop = t + .03 + Math.random() ** 2 * .35;
+          popTone.frequency.setValueAtTime(380 + Math.random() * 900, t); pops.gain.cancelScheduledValues(t); pops.gain.setValueAtTime(a, t + .004); pops.gain.exponentialRampToValueAtTime(.001, t + .05);
+        }
+      },
+      volume(v) { master.gain.setTargetAtTime(v, ctx.currentTime, .03); },
+    };
+  }
+  return { build };
+})();
 </script>
 <script>
 // ───────── Page
@@ -580,6 +725,7 @@ if (typeof module !== 'undefined') module.exports = Core;
 
   // One state for every mode: the open log, the time under the cursor (cur) and the visible part (a to b).
   let logs = [], log = null, mode = 'overview', cur = 0, a = 0, b = 1, playing = false;
+  let car = Object.assign(C.defaultCar(), store.get('car', {}));
   let targets = Object.assign(C.defaultTargets(), store.get('targets', {}));
 
   const UNITS = { afr1: ['AFR', 1], afr2: ['AFR', 1], rpm: ['rpm', 0], vac: ['inHg', 1], oilp: ['psi', 0], oilt: ['°F', 0], speed: ['mph', 0], vss: ['mph', 0], gx: ['g', 2], gy: ['g', 2], alt: ['ft', 0] };
@@ -611,6 +757,21 @@ if (typeof module !== 'undefined') module.exports = Core;
     return [g, w, h];
   }
 
+  // ── car setup
+  function showCar(c) {
+    $('ratios').innerHTML = [0, 1, 2, 3, 4, 5].slice(0, Math.max(5, c.gears.length)).map(i => `<label>Gear ${i + 1}<input id="g${i}" inputmode="decimal" value="${c.gears[i] ?? ''}"></label>`).join('');
+    $('axle').value = c.axle; $('tire').value = c.tire; $('carBad').hidden = true;
+  }
+  $('carOpen').onclick = () => { showCar(car); $('car').showModal(); };
+  $('carReset').onclick = () => showCar(C.defaultCar());
+  $('carSave').onclick = () => {
+    const gears = [...$('ratios').querySelectorAll('input')].map(x => x.value.trim()).filter(Boolean).map(Number), next = { gears, axle: +$('axle').value, tire: $('tire').value.trim() };
+    const bad = gears.length < 2 || gears.some((g, i) => !(g > .3 && g < 6) || (i && g >= gears[i - 1])) ? 'Each gear ratio must be a number lower than the one before it.' : !(next.axle > 1.5 && next.axle < 8) ? 'The rear axle ratio should be a number such as 3.73.' : !(C.tireFeet(next.tire) > 4) ? 'Write the tire as 235/70R15, or its height in inches.' : '';
+    $('carBad').hidden = !bad; $('carBad').textContent = bad; if (bad) return;
+    car = next; store.set('car', car); $('car').close(); for (const l of logs) delete l.gears;
+    if (log) { log.gears = C.gears(log, car); fillOverview(); fillTimeline(); draw(); }
+  };
+
   // ── opening files
   function say(text) { $('msg').hidden = !text; $('msg').firstChild.textContent = text || ''; }
   $('msg').lastChild.onclick = () => say('');
@@ -623,7 +784,7 @@ if (typeof module !== 'undefined') module.exports = Core;
   }
   function use(i) {
     pause(); log = logs[i]; $('session').value = i; $('title').textContent = log.name; $('title').title = log.name;
-    cur = 0; a = 0; b = log.dur; view = null;
+    log.gears ??= C.gears(log, car); cur = 0; a = 0; b = log.dur; view = null; soundChoices();
     $('empty').hidden = true; document.querySelector('footer').hidden = false;
     fillOverview(); fillTimeline(); fillFuelChoices(); fillMapChoices();
     go(mode);
@@ -666,7 +827,7 @@ if (typeof module !== 'undefined') module.exports = Core;
   function visit(t, len = 20) { cur = t; a = 0; b = log.dur; near(t, Math.max(5, len * .3), Math.max(15, len * 1.5)); history.replaceState(null, '', '#timeline'); go('timeline'); }
 
   const ICON = p => `<svg width="18" height="18" viewBox="0 0 18 18"><path d="${p}"/></svg>`;
-  function pause() { playing = false; $('play').innerHTML = ICON('M4 2l12 7-12 7z'); $('play').setAttribute('aria-label', 'Play'); }
+  function pause() { playing = false; engine?.volume(0); $('play').innerHTML = ICON('M4 2l12 7-12 7z'); $('play').setAttribute('aria-label', 'Play'); }
   function play() {
     if (cur >= b - .05) cur = a;
     playing = true; $('play').innerHTML = ICON('M4 2h4v14H4zM10 2h4v14h-4z'); $('play').setAttribute('aria-label', 'Pause');
@@ -678,6 +839,26 @@ if (typeof module !== 'undefined') module.exports = Core;
       tick(); if (playing) requestAnimationFrame(step);
     });
   }
+  // ── engine sound, heard while the drive plays
+  let audio = null, engine = null, loud = store.get('sound', false);
+  $('vol').value = store.get('volume', 60);
+  function soundChoices() {
+    const can = !!log.ch.rpm; $('snd').disabled = !can; $('snd').title = can ? 'Engine sound while playing' : 'This log has no RPM to make a sound from';
+    $('snd').style.opacity = can ? 1 : .45; $('snd').setAttribute('aria-pressed', String(can && loud));
+  }
+  function hear(i) {
+    if (!loud || !log.ch.rpm || (!playing && !engine)) return;
+    try {
+      if (!engine) { audio = new (window.AudioContext || window.webkitAudioContext)(); engine = EngineSound.build(audio); }
+      if (playing && audio.state === 'suspended') audio.resume();
+      engine.volume(playing ? ($('vol').value / 100) ** 1.5 : 0);
+      if (playing) engine.set(log.ch.rpm[i], log.ch.vac?.[i]);
+    } catch { loud = false; soundChoices(); say('This browser could not start the engine sound.'); }
+  }
+  $('snd').onclick = () => { loud = !loud; store.set('sound', loud); soundChoices(); if (!loud) engine?.volume(0); else if (!playing) play(); };
+  $('vol').oninput = () => { store.set('volume', +$('vol').value); hear(row()); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
+
   $('play').onclick = () => playing ? pause() : play(); pause();
   $('whole').onclick = () => { a = 0; b = log.dur; draw(); };
   addEventListener('keydown', e => {
@@ -700,7 +881,8 @@ if (typeof module !== 'undefined') module.exports = Core;
   function tick() {
     const i = row();
     $('clock').innerHTML = `${clock(cur, 1)}<small>of ${clock(log.dur)}</small>`;
-    drawMini();
+    const g = log.gears.gear[i]; $('gear').hidden = !!log.gears.why; $('gear').textContent = g || '–'; $('gear').className = g ? '' : 'none'; $('gear').setAttribute('aria-label', g ? `Gear ${g}` : 'No gear: clutch in, neutral or shifting');
+    hear(i); drawMini();
     if (mode === 'timeline') stripCursor(i);
     if (mode === 'fuel') fuelCursor(i);
     if (mode === 'map') mapCursor(i);
@@ -793,6 +975,8 @@ if (typeof module !== 'undefined') module.exports = Core;
     if (log.lat) have.push('GPS position');
     $('notes').innerHTML = [`<li>${esc(log.date ? log.date + '. ' : '')}${log.n.toLocaleString('en-US')} rows, ${(1 / log.dt).toFixed(1)} a second.</li>`, `<li><strong>Recorded:</strong> ${esc(have.join(', '))}.</li>`,
       ...log.notes.sort((x, y) => (y.level === 'warn') - (x.level === 'warn')).map(n => `<li>${n.level === 'warn' ? '<span class="tag check">Check</span> ' : ''}${esc(n.text)}</li>`)].join('');
+    const q = log.gears, drift = Math.round(q.fit * 100);
+    $('notes').innerHTML += `<li>${q.why ? esc(q.why) : `<strong>Gear:</strong> worked out from RPM and ${q.source}. ${Math.abs(drift) >= 3 ? `RPM sits ${Math.abs(drift)}% ${drift > 0 ? 'above' : 'below'} what the car setup predicts, so check the tire size and axle.` : 'The ratios fit the car setup.'}`}</li>`;
     $('marksBox').hidden = !log.marks.length;
     $('marks').innerHTML = log.marks.map(m => `<li><button class="link" data-t="${log.t[m.i]}">Mark ${m.n} at ${clock(log.t[m.i])}</button></li>`).join('');
   }
@@ -802,17 +986,18 @@ if (typeof module !== 'undefined') module.exports = Core;
   let strips = [];
   const STRIPS = [
     { id: 'afr', name: 'AFR', keys: { afr1: 'afr1', afr2: 'afr2' }, floor: 10, ceil: 18 }, { id: 'rpm', name: 'RPM', keys: { rpm: 'one' }, floor: 0 },
+    { id: 'gear', name: 'Gear', keys: {} },
     { id: 'vac', name: 'Vacuum', keys: { vac: 'one' }, floor: 0 }, { id: 'speed', name: 'Speed', keys: { speed: 'one', vss: 'two' }, floor: 0 },
     { id: 'oilp', name: 'Oil pressure', keys: { oilp: 'one' }, floor: 0 }, { id: 'oilt', name: 'Oil temp', keys: { oilt: 'one' } },
     { id: 'g', name: 'G-forces', keys: { gx: 'one', gy: 'two' } }, { id: 'alt', name: 'Altitude', keys: { alt: 'one' } },
   ];
   const SHORT = { afr1: '1', afr2: '2', speed: 'GPS', vss: 'wheel', gx: 'fwd', gy: 'side' };
   function fillTimeline() {
-    const all = [...STRIPS, ...log.extras.map(e => ({ id: e.key, name: e.label, keys: { [e.key]: 'one' } }))].filter(s => Object.keys(s.keys).some(k => log.ch[k]));
+    const all = [...STRIPS, ...log.extras.map(e => ({ id: e.key, name: e.label, keys: { [e.key]: 'one' } }))].filter(s => s.id === 'gear' ? !log.gears.why : Object.keys(s.keys).some(k => log.ch[k]));
     const off = store.get('hidden', ['alt', 'oilt', ...log.extras.map(e => e.key)]);
     const on = all.filter(s => !off.includes(s.id)); if (!on.length) on.push(...all);
     $('chips').innerHTML = all.map(s => `<button data-id="${esc(s.id)}" aria-pressed="${on.includes(s)}">${esc(s.name)}</button>`).join('') + `<small>${log.ch.vac ? 'Shaded: full throttle. ' : ''}Drag to zoom.</small>`;
-    $('strips').innerHTML = on.map(s => `<div class="strip"><div><h3>${esc(s.name)}${/^(afr|rpm)$/.test(s.id) ? '' : ', ' + esc(unitOf(Object.keys(s.keys).find(k => log.ch[k]))[0])}</h3>${Object.entries(s.keys).filter(([k]) => log.ch[k]).map(([k, c]) => `<div class="val" style="--c:var(--${c})"><span data-k="${esc(k)}"></span>${SHORT[k] && Object.keys(s.keys).filter(q => log.ch[q]).length > 1 ? `<i>${SHORT[k]}</i>` : ''}</div>`).join('')}</div><div class="hold"><canvas></canvas><canvas style="pointer-events:none"></canvas></div></div>`).join('');
+    $('strips').innerHTML = on.map(s => `<div class="strip"><div><h3>${esc(s.name)}${/^(afr|rpm|gear)$/.test(s.id) ? '' : ', ' + esc(unitOf(Object.keys(s.keys).find(k => log.ch[k]))[0])}</h3>${Object.entries(s.keys).filter(([k]) => log.ch[k]).map(([k, c]) => `<div class="val" style="--c:var(--${c})"><span data-k="${esc(k)}"></span>${SHORT[k] && Object.keys(s.keys).filter(q => log.ch[q]).length > 1 ? `<i>${SHORT[k]}</i>` : ''}</div>`).join('')}${s.id === 'gear' ? '<div class="val" style="--c:var(--one)"><span data-k="gear"></span></div>' : ''}</div><div class="hold"><canvas></canvas><canvas style="pointer-events:none"></canvas></div></div>`).join('');
     strips = on.map((s, i) => { const el = $('strips').children[i], [cv, top] = el.querySelectorAll('canvas'); return { ...s, el, cv, top, keys: Object.entries(s.keys).filter(([k]) => log.ch[k]) }; });
     for (const s of strips) {
       let picked = null;
@@ -837,7 +1022,9 @@ if (typeof module !== 'undefined') module.exports = Core;
     for (let i = i0, s = -1; i <= i1 + 1; i++) { const w = i <= i1 && log.state[i] === 'wot'; if (w && s < 0) s = i; if (!w && s >= 0) { shade.push([log.t[s], log.t[i - 1] + log.dt]); s = -1; } }
     strips.forEach((s, n) => {
       const [g, w, h] = pen(s.cv); if (!w) return;
-      const x = t => (t - a) / (b - a) * w; let [lo, hi] = limits(s.keys.map(([k]) => log.ch[k]), Math.max(0, i0 - 1), Math.min(log.n - 1, i1 + 1));
+      const x = t => (t - a) / (b - a) * w;
+      if (s.id === 'gear') { drawGears(g, w, h, x, i0, i1, shade); return; }
+      let [lo, hi] = limits(s.keys.map(([k]) => log.ch[k]), Math.max(0, i0 - 1), Math.min(log.n - 1, i1 + 1));
       if (lo > hi) { g.fillStyle = css('dim'); g.fillText('No readings in this part', 12, h / 2); s.y = null; return; }
       if (s.floor !== undefined) lo = s.id === 'afr' ? Math.min(Math.max(lo, 9), s.floor + 1) : Math.min(lo, s.floor); if (s.ceil) hi = Math.min(Math.max(hi, 15), s.ceil);
       if (hi - lo < 1e-6) { hi += 1; lo -= 1; } const pad = (hi - lo) * .06; if (s.floor !== 0) lo -= pad; hi += pad;
@@ -853,12 +1040,24 @@ if (typeof module !== 'undefined') module.exports = Core;
       const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); for (const [v, p] of labels) tag(v.toFixed(dec), 6, p - 2); for (const [v, p] of times) tag(v, p + 3, h - 4);
     });
   }
+  // One block per gear held, higher for higher gears. Empty where the clutch was in or the car was in neutral.
+  function drawGears(g, w, h, x, i0, i1, shade) {
+    const d = log.gears.gear, top = car.gears.length;
+    g.fillStyle = css('shade'); for (const [p, q] of shade) g.fillRect(x(p), 0, Math.max(1, x(q) - x(p)), h);
+    for (let i = i0; i <= i1;) {
+      let j = i; while (j < i1 && d[j + 1] === d[i]) j++;
+      if (d[i]) { const p = Math.max(0, x(log.t[i])), q = Math.min(w, x(log.t[j])), y = h - 4 - (h - 20) * d[i] / top; g.fillStyle = css('one'); g.globalAlpha = .3; g.fillRect(p, y, Math.max(1, q - p), h - 4 - y); g.globalAlpha = 1; g.fillRect(p, y, Math.max(1, q - p), 2);
+        if (q - p > 14) { g.fillStyle = css('ink'); g.textAlign = 'center'; g.fillText(d[i], (p + q) / 2, y > 26 ? y - 4 : y + 16); g.textAlign = 'left'; } }
+      i = j + 1;
+    }
+  }
   function stripCursor(i) {
     for (const s of strips) {
       const [g, w, h] = pen(s.top); if (!w) continue; const p = (cur - a) / (b - a) * w;
       if (s.pick) { g.globalAlpha = .2; g.fillStyle = css('ink'); g.fillRect(Math.min(...s.pick), 0, Math.abs(s.pick[1] - s.pick[0]), h); g.globalAlpha = 1; }
       g.fillStyle = css('ink'); g.fillRect(p - .5, 0, 1, h);
       if (s === strips[0]) for (const m of log.marks) { const q = (log.t[m.i] - a) / (b - a) * w; if (q >= 0 && q <= w) { g.beginPath(); g.moveTo(q - 5, 0); g.lineTo(q + 5, 0); g.lineTo(q, 8); g.fill(); } }
+      if (s.id === 'gear') s.el.querySelector('[data-k]').textContent = log.gears.gear[i] || '–';
       for (const [k, c] of s.keys) {
         const v = log.ch[k][i]; s.el.querySelector(`[data-k="${CSS.escape(k)}"]`).textContent = show(k, v);
         if (v === v && s.y) { g.beginPath(); g.arc(p, s.y(v), 4, 0, 7); g.fillStyle = css(c); g.fill(); g.lineWidth = 2; g.strokeStyle = css('panel'); g.stroke(); }
@@ -895,7 +1094,7 @@ if (typeof module !== 'undefined') module.exports = Core;
     }
     const ps = C.pulls(log, i0, i1, targets), T = targets.wot;
     const word = p => p.side > 0 ? '<span class="tag check">Lean</span>' : p.side < 0 ? '<span class="tag check">Rich</span>' : p.spike ? '<span class="tag check">Lean spike</span>' : '<span class="tag good">On target</span>';
-    $('pulls').innerHTML = ps.length ? `<table><thead><tr><th>At</th><th class="n">Held</th>${log.ch.rpm ? '<th class="n">RPM</th>' : ''}${ks.map(k => `<th class="n">${NAMES[k]}</th>`).join('')}<th class="n">Leanest</th><th></th></tr></thead><tbody>` + ps.map(p => `<tr><td><button class="link" data-t="${p.t}" data-d="${p.dur}">${clock(p.t)}</button></td><td class="n">${p.dur.toFixed(1)} s</td>${log.ch.rpm ? `<td class="n">${Math.round(p.rpm0)}–${Math.round(p.rpm1)}</td>` : ''}${ks.map(k => `<td class="n">${show(k, p.afr[k])}</td>`).join('')}<td class="n">${show('afr1', Math.max(...ks.map(k => p.lean[k]).filter(v => v === v)))}</td><td>${word(p)}</td></tr>`).join('') + `</tbody></table><small>AFR is the average over each pull, and leanest is its single highest reading. Target ${T[0]} to ${T[1]}.</small>`
+    $('pulls').innerHTML = ps.length ? `<table><thead><tr><th>At</th><th class="n">Held</th>${log.ch.rpm ? '<th class="n">RPM</th>' : ''}${log.gears.why ? '' : '<th class="n">Gear</th>'}${ks.map(k => `<th class="n">${NAMES[k]}</th>`).join('')}<th class="n">Leanest</th><th></th></tr></thead><tbody>` + ps.map(p => `<tr><td><button class="link" data-t="${p.t}" data-d="${p.dur}">${clock(p.t)}</button></td><td class="n">${p.dur.toFixed(1)} s</td>${log.ch.rpm ? `<td class="n">${Math.round(p.rpm0)}–${Math.round(p.rpm1)}</td>` : ''}${log.gears.why ? '' : `<td class="n">${p.gears.join(', ') || '–'}</td>`}${ks.map(k => `<td class="n">${show(k, p.afr[k])}</td>`).join('')}<td class="n">${show('afr1', Math.max(...ks.map(k => p.lean[k]).filter(v => v === v)))}</td><td>${word(p)}</td></tr>`).join('') + `</tbody></table><small>AFR is the average over each pull, and leanest is its single highest reading. Target ${T[0]} to ${T[1]}.</small>`
       : `<p class="dim">None ${part ? 'in this part' : 'in this log'}. A pull is vacuum under 3 inHg for 0.8 seconds or more.</p>`;
     const rows = C.byState(log, i0, i1, targets).filter(r => r.state !== 'off');
     $('states').innerHTML = `<table><thead><tr><th>State</th><th class="n">Time</th>${ks.map(k => `<th class="n">${NAMES[k]}</th>`).join('')}<th>Rich, on target, lean</th></tr></thead><tbody>` + rows.map(r => {
