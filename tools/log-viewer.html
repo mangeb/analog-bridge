@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova log viewer</title>
+<meta name="claude:search" content="Viewer for car datalogger files: opens CSV logs with AFR, RPM, vacuum, oil, GPS and G-force channels. Four modes, Overview, Timeline, Fuel and Map, share one time bar for scrubbing, zooming and replay. Plain charcoal and white instrument look. Similar to LogWorks or MegaLogViewer.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#eceae6, #0f1011); --panel: light-dark(#ffffff, #17191b); --line: light-dark(#d9d6d0, #2b2e31);
+  --ink: light-dark(#17181a, #f1f0ee); --dim: light-dark(#5f6165, #a0a3a7); --faint: light-dark(#f3f1ee, #1e2123);
+  --shade: light-dark(#e4e0d9, #2a2d30);
+  --afr1: light-dark(#257de0, #338ced); --afr2: light-dark(#f47230, #e76624); --one: light-dark(#00b894, #00a888); --two: light-dark(#6a4ce2, #9887ef);
+  --warn: light-dark(#b3261e, #ff8a80); --good: light-dark(#0b6b24, #6fcf85);
+  --rich: light-dark(#257de0, #338ced); --lean: light-dark(#d93a3b, #e5484a); --mid: light-dark(#e6e4e0, #383b3e);
+  --num: "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; }
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+html, body { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 Barlow, system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden }
+button, select, input { font: inherit; color: inherit }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; min-height: 36px; padding: 4px 12px }
+button:hover { border-color: var(--dim) }
+select, input[type=number] { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; min-height: 36px; padding: 4px 8px }
+:focus-visible { outline: 2px solid var(--afr1); outline-offset: 2px }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 10px } h3 { font-size: 15px; font-weight: 600; margin: 0 }
+p { margin: 0 } small, .dim { color: var(--dim) } small { font-size: 14px }
+table { border-collapse: collapse; width: 100%; font-size: 15px } th { font-weight: 500; color: var(--dim); text-align: left; font-size: 14px }
+td, th { padding: 7px 10px 7px 0 } tbody tr { border-top: 1px solid var(--line) } .n { font-family: var(--num); font-variant-numeric: tabular-nums; text-align: right }
+.scroll { overflow-x: auto }
+
+header { background: #141516; color: #f4f3f1; display: flex; align-items: center; gap: 6px 20px; padding: 0 16px; flex-wrap: wrap }
+header nav { display: flex; order: 0 } nav button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: #a9abae; min-height: 52px; padding: 3px 14px 0; font-weight: 500 }
+nav button:hover { color: #fff } nav button[aria-selected=true] { color: #fff; border-color: #fff }
+#file { margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 7px 0 }
+#file button, #file select { background: #26282a; border-color: #45484b; color: #f4f3f1 } #sample { width: 112px } #title { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500 }
+#msg { background: var(--warn); color: light-dark(#fff, #1a0503); padding: 10px 16px; display: flex; justify-content: space-between; gap: 12px; align-items: center } #msg button { background: none; border-color: currentColor }
+main { flex: 1; overflow-y: auto; padding: 16px; position: relative }
+section { background: var(--panel); border-radius: 8px; padding: 16px }
+.cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); max-width: 1400px; margin: 0 auto } .cols .cols { margin: 0; max-width: none }
+
+/* first screen */
+#empty { max-width: 640px; margin: 8vh auto 0; text-align: center } #drop { border: 2px dashed var(--dim); border-radius: 10px; padding: 48px 20px; display: grid; gap: 12px; justify-items: center }
+#drop h1 { font-size: 30px; line-height: 1.1; margin: 0; font-weight: 600 } body.drag #drop, body.drag main { outline: 3px solid var(--afr1); outline-offset: -3px }
+.solid { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; min-height: 44px; padding: 4px 20px }
+
+/* overview */
+#facts { display: flex; flex-wrap: wrap; gap: 10px 36px } #facts b { display: block; font: 600 32px/1.1 var(--num) } #facts span { color: var(--dim); font-size: 14px }
+#overview .two { display: grid; gap: 16px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start }
+#finds { list-style: none; margin: 0; padding: 0 } #finds li { border-top: 1px solid var(--line) } #finds li:first-child { border: 0 }
+#finds button, #finds div { display: grid; grid-template-columns: 74px 1fr auto; gap: 2px 12px; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; padding: 11px 0; align-items: baseline }
+#finds button:hover strong { text-decoration: underline } #finds strong { font-weight: 600 } #finds small { grid-column: 2 } .go { color: var(--dim); font: 500 15px var(--num) }
+.tag { font-size: 14px; font-weight: 600 } .check { color: var(--warn) } .good { color: var(--good) } .info { color: var(--dim) }
+.plain { margin: 0; padding: 0; list-style: none } .plain li { padding: 8px 0; border-top: 1px solid var(--line) } .plain li:first-child { border: 0; padding-top: 0 }
+
+/* timeline */
+#timeline { height: 100%; display: flex; flex-direction: column; gap: 10px } #chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center }
+#chips button { border-radius: 18px; color: var(--dim) } #chips button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) } #chips small { margin-left: auto }
+#strips { flex: 1; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto }
+.strip { flex: 1 0 84px; display: grid; grid-template-columns: 148px 1fr; background: var(--panel); border-radius: 6px; overflow: hidden }
+.strip > div { padding: 8px 12px; overflow: hidden } .strip h3 { color: var(--dim); font-weight: 500; font-size: 14px }
+.val { font: 600 22px/1.15 var(--num); font-variant-numeric: tabular-nums; display: flex; gap: 6px; align-items: baseline; white-space: nowrap } .val i { font: 400 13px Barlow, sans-serif; color: var(--dim) } .val::before { content: ""; width: 10px; height: 3px; background: var(--c); align-self: center; flex: none }
+canvas { display: block; width: 100%; height: 100%; touch-action: pan-y } .strip canvas { cursor: crosshair; height: 100% } .hold { position: relative; padding: 0 !important; min-height: 0 } .hold canvas { position: absolute; inset: 0 }
+
+/* fuel */
+#fuel .two { display: grid; gap: 16px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start }
+.bar { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 10px } .bar h2 { margin: 0 }
+#grid { table-layout: fixed; min-width: 520px; font-family: var(--num); font-variant-numeric: tabular-nums; border-collapse: separate; border-spacing: 2px } #grid tr { border: 0 } #grid th { text-align: center; padding: 2px; font-family: var(--num) } #grid tbody th { text-align: right; padding-right: 8px } #grid td { padding: 0; height: 34px }
+#grid td button { width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 3px; font-weight: 600 } #grid td.thin button { font-weight: 400 } #grid td.now button { outline: 3px solid var(--ink); outline-offset: -1px } #grid col:first-child { width: 58px }
+.key { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--dim); margin-top: 8px; flex-wrap: wrap } .ramp { width: 150px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, var(--rich), var(--mid), var(--lean)) }
+.split { display: flex; height: 12px; gap: 2px; min-width: 90px } .split i { display: block; border-radius: 2px }
+.link { background: none; border: 0; padding: 0; min-height: 0; text-decoration: underline; text-underline-offset: 3px }
+#targets { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 8px; align-items: center; margin-top: 10px } #targets input { width: 76px } summary { cursor: pointer; font-weight: 500 }
+
+/* map */
+#map { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 300px; height: 100% } #map section { display: flex; flex-direction: column } #map .hold { flex: 1; min-height: 260px } #route { cursor: grab } #map aside { display: grid; gap: 16px; align-content: start } #map .sq { aspect-ratio: 1; flex: none; min-height: 0 }
+.zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px } .zoom button { width: 40px; min-height: 40px; padding: 0; font-size: 20px } .attr { position: absolute; right: 4px; bottom: 2px; font-size: 13px; background: var(--panel); padding: 0 4px }
+
+footer { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px; display: grid; grid-template-columns: auto auto 1fr auto; gap: 6px 14px; align-items: center }
+#play { width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center } #play svg { fill: currentColor } #clock { font: 600 20px/1.1 var(--num); font-variant-numeric: tabular-nums; min-width: 84px } #clock small { display: block; font: 400 13px Barlow, sans-serif }
+#mini { height: 48px; position: relative; cursor: pointer; touch-action: none } #mini canvas { touch-action: none } #now { grid-column: 1 / -1; display: flex; gap: 4px 20px; flex-wrap: wrap; font-size: 14px; color: var(--dim) } #now b { font: 600 17px var(--num); font-variant-numeric: tabular-nums; color: var(--ink) }
+footer > div:last-of-type { display: flex; gap: 6px }
+
+@media (max-width: 900px) { #overview .two, #fuel .two { grid-template-columns: minmax(0, 1fr) } #map { grid-template-columns: minmax(0, 1fr); height: auto } #map .hold { min-height: 46vh } #map .sq { min-height: 0; max-width: 340px } }
+@media (max-width: 640px) { main { padding: 10px } header { padding: 0 10px } header nav { order: 2; width: 100% } nav button { flex: 1; padding: 0 2px; min-height: 44px } #file { width: 100% } #title { flex: 1 } section { padding: 14px 12px }
+  .strip { grid-template-columns: 92px 1fr; flex-basis: 78px } .strip > div { padding: 6px 8px } .val { font-size: 19px } #chips { flex-wrap: nowrap; overflow-x: auto } #chips button { flex: none } #chips small { display: none }
+  #save { display: none } footer > div:last-of-type { justify-self: end } footer { grid-template-columns: auto 1fr auto; padding: 6px 10px } #mini { grid-column: 1 / -1; order: 3; height: 40px } #now { order: 4; gap: 2px 14px } #finds button, #finds div { grid-template-columns: 56px 1fr auto } }
+</style>
+</head>
+<body>
+<header>
+  <nav role="tablist" aria-label="Mode">
+    <button role="tab" id="tab-overview" aria-controls="overview">Overview</button>
+    <button role="tab" id="tab-timeline" aria-controls="timeline">Timeline</button>
+    <button role="tab" id="tab-fuel" aria-controls="fuel">Fuel</button>
+    <button role="tab" id="tab-map" aria-controls="map">Map</button>
+  </nav>
+  <div id="file"><span id="title"></span><select id="session" aria-label="Session" hidden></select><button id="open">Open log</button><input type="file" id="pick" accept=".csv,.CSV,.txt,.msl,.log,.dif" hidden></div>
+</header>
+<div id="msg" role="alert" hidden><span></span><button>Close</button></div>
+<main>
+  <div id="empty"><div id="drop"><h1>Drop a log here</h1><p class="dim">Nova logger files, LogWorks CSV exports, MegaLogViewer files and the old CLOG files all open. Nothing leaves your computer.</p><button class="solid" id="open2">Choose a file</button><div id="samples"></div></div></div>
+
+  <div id="overview" role="tabpanel" class="cols" hidden>
+    <section><div id="facts"></div></section>
+    <div class="two">
+      <section><h2>What stands out</h2><ul id="finds"></ul></section>
+      <div class="cols"><section><h2>About this file</h2><ul class="plain" id="notes"></ul></section>
+      <section id="marksBox"><h2>Your marks</h2><ul class="plain" id="marks"></ul></section></div>
+    </div>
+  </div>
+
+  <div id="timeline" role="tabpanel" hidden><div id="chips"></div><div id="strips"></div></div>
+
+  <div id="fuel" role="tabpanel" class="cols" hidden>
+    <section id="noFuel"><h2>No fuel data in this log</h2><p id="noFuelWhy"></p></section>
+    <div class="two" id="hasFuel">
+      <section><div class="bar"><h2>AFR by RPM and vacuum</h2><select id="bank" aria-label="Sensor"></select></div>
+        <div class="scroll"><table id="grid"></table></div>
+        <div class="key"><span>Richer than target</span><span class="ramp"></span><span>Leaner</span><span>Thin numbers come from under a second of data. Click a cell to go there.</span></div></section>
+      <div class="cols">
+        <section><h2>Full-throttle pulls</h2><div class="scroll" id="pulls"></div></section>
+        <section><h2>By driving state</h2><div class="scroll" id="states"></div>
+          <details><summary>Change AFR targets</summary><div id="targets"></div><button id="reset" style="margin-top:10px">Reset to defaults</button></details></section>
+      </div>
+    </div>
+  </div>
+
+  <div id="map" role="tabpanel" hidden>
+    <section><div class="bar"><h2 id="mapTitle">Route</h2><div class="bar" style="margin:0"><label id="streetsBox"><input type="checkbox" id="streets"> Streets</label><select id="paint" aria-label="Colour route by"></select></div></div>
+      <div class="hold"><canvas id="route"></canvas><div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit route" style="font-size:14px">Fit</button></div><a class="attr" id="attr" href="https://www.openstreetmap.org/copyright" hidden>© OpenStreetMap</a></div>
+      <div class="key" id="mapKey"></div></section>
+    <aside><section id="ggBox"><h2>G-forces</h2><div class="hold sq"><canvas id="gg"></canvas></div><small id="ggText"></small></section></aside>
+  </div>
+</main>
+<footer hidden>
+  <button id="play" aria-label="Play"></button>
+  <div id="clock"></div>
+  <div id="mini"><canvas aria-label="Whole drive. Click to move, drag to zoom."></canvas></div>
+  <div><select id="rate" aria-label="Replay speed"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option></select><button id="whole">Whole drive</button><button id="save">Save part as CSV</button></div>
+  <div id="now"></div>
+</footer>
+<script>
+// ───────── Core: reading logs and working out what happened. No page code in here,
+// so tools/tests/log-viewer.test.js can run it in Node.
+const Core = (() => {
+  // Default AFR targets per driving state. Vacuum limits are in inHg.
+  const STATES = {
+    wot:    { label: 'Full throttle',  range: 'under 3 inHg',    target: [12.2, 12.8] },
+    heavy:  { label: 'Heavy load',     range: '3 to 5 inHg',     target: [12.0, 12.8] },
+    mod:    { label: 'Part throttle',  range: '5 to 12 inHg',    target: [13.5, 14.0] },
+    light:  { label: 'Light cruise',   range: '12 to 18 inHg',   target: [14.2, 14.7] },
+    idle:   { label: 'Idle',           range: 'under 1150 rpm',  target: [13.5, 14.0] },
+    decel:  { label: 'Off throttle',   range: 'over 18 inHg',    target: null },
+    off:    { label: 'Engine off',     range: 'under 400 rpm',   target: null },
+  };
+  const ORDER = ['wot', 'heavy', 'mod', 'light', 'idle', 'decel', 'off'];
+  const AFR_FLOOR = 7.4;    // Innovate gauges sit at 7.35 while the sensor warms up
+  const AFR_LEAN_END = 20;  // past this the sensor reads air, not mixture: no use in averages
+  const ENGINE = ['afr1', 'afr2', 'rpm', 'vac', 'oilp', 'oilt', 'vss'];
+  const NAMES = {
+    afr1: 'AFR 1', afr2: 'AFR 2', rpm: 'RPM', vac: 'Vacuum', oilp: 'Oil pressure', oilt: 'Oil temp',
+    speed: 'GPS speed', vss: 'Wheel speed', gx: 'G forward', gy: 'G sideways', alt: 'Altitude',
+  };
+
+  const fail = msg => { const e = new Error(msg); e.friendly = true; throw e; };
+
+  // Which channel is this column? Gauges are named freely in LogWorks, so go by unit first.
+  function columnKey(name, unit) {
+    const n = name.trim().toLowerCase(), u = unit.trim().toLowerCase().replace(/[()]/g, '');
+    if (n === 'time') return 'time';
+    const own = Object.keys(NAMES).find(k => NAMES[k].toLowerCase() === n);   // a file saved by this viewer
+    if (own && !/^afr/.test(own)) return own;
+    if (/^afr/.test(u) || /^afr\d?$/.test(n)) return 'afr';
+    if (/lambda/.test(u) || /lambda/.test(n)) return 'lambda';
+    if (/rpm/.test(n) || u === 'rpm') return 'rpm';
+    if (/oil/.test(n)) return /t(emp)?$/.test(n) ? 'oilt' : 'oilp';
+    if (n === 'coolant') return 'oilt';       // the gauge on this channel measures oil temperature
+    if (/^(map|vac|vacuum)$|boost/.test(n) || u === 'inhgvac') return 'vac';
+    if (/^(mph|vss)$/.test(n)) return 'vss';
+    const known = ['lat', 'lon', 'speed', 'alt', 'dir', 'sats', 'accx', 'accy', 'accz', 'keyframe'];
+    if (known.includes(n)) return n;
+    if (n === 'gpsstale') return 'gpsStale';
+    if (n === 'isp2stale') return 'isp2Stale';
+    if (/^(rot|mag)[xyz]$|^imutemp$/.test(n)) return null;
+    return 'x:' + name.trim();
+  }
+
+  function parse(text, name = '') {
+    text = text.replace(/^\uFEFF/, '');
+    if (!text.trim()) fail('This file is empty.');
+    if (text.slice(0, 4000).includes('\0') || /\uFFFD{3}/.test(text.slice(0, 4000)))
+      fail('This is a LogWorks or other binary file. Open it in LogWorks, export it as CSV, and drop the CSV here.');
+    const lines = text.split(/\r\n|\n|\r/);
+    let h = -1, sep = ',';
+    for (let i = 0; i < Math.min(lines.length, 30) && h < 0; i++)
+      for (const s of [',', '\t', ';'])
+        if (lines[i].split(s).length > 2 && lines[i].split(s)[0].trim().toLowerCase() === 'time') { h = i; sep = s; break; }
+    if (h < 0) fail('No header row found. The viewer looks for a row of column names that starts with "time".');
+
+    const head = lines[h].split(sep), next = (lines[h + 1] || '').split(sep);
+    const hasUnits = !isFinite(parseFloat(next[0]));
+    const units = hasUnits ? next : [];
+    const cols = head.map((n, i) => columnKey(n, units[i] || ''));
+    let nAfr = 0;
+    const lambda = new Set();
+    cols.forEach((k, i) => {        // sensors are numbered by their place in the gauge chain
+      if (k === 'afr' || k === 'lambda') { nAfr++; if (k === 'lambda') lambda.add('afr' + nAfr); cols[i] = 'afr' + nAfr; }
+    });
+    const date = h > 0 && !/session/i.test(lines[h - 1]) ? lines[h - 1].split(sep)[0].trim() : '';
+
+    const parts = [];
+    let part = null, bad = 0, lastT = Infinity;
+    for (let i = h + 1 + (hasUnits ? 1 : 0); i < lines.length; i++) {
+      if (!lines[i].trim()) continue;
+      const c = lines[i].split(sep), t = parseFloat(c[0]);
+      if (/^(mark\b|nan$)/i.test(c[0].trim())) continue;   // LogWorks and MegaLogViewer separators
+      if (/^session/i.test(c[0])) { lastT = Infinity; continue; }
+      if (!/^[\s"]*-?[\d.]/.test(c[0]) || !isFinite(t)) { if (!/^(time|\()/i.test(c[0].trim())) bad++; continue; }
+      if (c.length !== head.length) { bad++; continue; }
+      if (t < lastT) { part = head.map(() => []); parts.push(part); }   // clock restarted: a new session
+      lastT = t;
+      for (let k = 0; k < head.length; k++) { const v = parseFloat(c[k]); part[k].push(isFinite(v) ? v : NaN); }
+    }
+    const kept = parts.filter(p => p[0].length > 5);
+    if (!kept.length) fail('The columns look right, but there are no readings in this file.');
+    return kept.map((p, i) => clean(p, cols, head, units, { name, date, bad, lambda, session: kept.length > 1 ? i + 1 : 0 }));
+  }
+
+  const median = a => { const s = Array.from(a).filter(v => v === v).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
+  const distinct = (a, max) => { const s = new Set(); for (const v of a) if (v === v) { s.add(v); if (s.size > max) break; } return s.size; };
+  const mapped = (a, f) => Float64Array.from(a, f);
+
+  function clean(raw, cols, head, units, meta) {
+    const r = {}, unit = {};
+    cols.forEach((k, i) => { if (k && !(k in r)) { r[k] = Float64Array.from(raw[i]); unit[k] = (units[i] || '').toLowerCase(); } });
+    const n = r.time.length, t0 = r.time[0];
+    const t = mapped(r.time, v => v - t0), ch = {}, notes = [], extras = [];
+    const note = (level, text) => notes.push({ level, text });
+
+    for (const k of [...ENGINE, 'speed', 'alt']) if (r[k]) ch[k] = r[k];
+    for (const k of meta.lambda) if (ch[k]) ch[k] = mapped(ch[k], v => v * 14.7);
+
+    // Old CarDuino sketches filled the engine columns with random whole numbers.
+    if (ch.afr1 && ch.rpm && ch.afr1.every(v => v !== v || v === Math.round(v))) {
+      let jump = [];
+      for (let i = 1; i < n; i++) jump.push(Math.abs(ch.rpm[i] - ch.rpm[i - 1]));
+      if (median(jump) > 400) {
+        for (const k of ENGINE) delete ch[k];
+        note('warn', 'The engine columns in this file are random placeholder numbers from an old logger sketch, so they are hidden. GPS and motion are real.');
+      }
+    }
+
+    // Vacuum is kept as a positive number. The logger and LogWorks both write it as negative.
+    if (ch.vac) {
+      let sum = 0; for (const v of ch.vac) if (v === v) sum += v;
+      if (r.isp2Stale || sum < 0) ch.vac = mapped(ch.vac, v => -v || 0);
+    }
+    // Readings flagged as lost become gaps, never zeros.
+    const share = f => { let c = 0; for (let i = 0; i < n; i++) if (f[i] > 0) c++; return c / n; };
+    if (r.isp2Stale) {
+      for (const k of ENGINE) if (ch[k]) ch[k] = mapped(ch[k], (v, i) => r.isp2Stale[i] > 0 ? NaN : v);
+      const s = share(r.isp2Stale);
+      if (s > 0) note(s > .02 ? 'warn' : 'info', `The gauges were not sending for ${pct(s)} of this log. Those stretches show as gaps.`);
+    }
+    for (const k of ['afr1', 'afr2']) if (ch[k]) {
+      ch[k] = mapped(ch[k], v => v <= AFR_FLOOR ? NaN : v);
+    }
+    const stuck = [];
+    for (const k of ['afr1', 'afr2']) if (ch[k]) {
+      const s = frozen(t, ch[k]);
+      if (s.length) { stuck.push({ key: k, spans: s, share: s.reduce((x, [p, q]) => x + t[q] - t[p], 0) / (t[n - 1] || 1) }); ch[k] = ch[k].slice(); for (const [p, q] of s) ch[k].fill(NaN, p, q + 1); }
+    }
+
+    let lat = r.lat, lon = r.lon;
+    if (lat && lon) {
+      const e7 = lat.some(v => Math.abs(v) > 360);
+      const lost = i => (r.gpsStale && r.gpsStale[i] > 0) || (Math.abs(r.lat[i]) < 1e-6 && Math.abs(r.lon[i]) < 1e-6);
+      lat = mapped(r.lat, (v, i) => lost(i) ? NaN : e7 ? v / 1e7 : v);
+      lon = mapped(r.lon, (v, i) => lost(i) ? NaN : e7 ? v / 1e7 : v);
+      for (const k of ['speed', 'alt']) if (ch[k]) ch[k] = mapped(ch[k], (v, i) => lost(i) ? NaN : v);
+      let gone = 0; for (const v of lat) if (v !== v) gone++;
+      if (gone === n) { lat = lon = null; note('warn', 'GPS never got a position in this log.'); }
+      else if (gone) note(gone / n > .05 ? 'warn' : 'info', `GPS had no position for ${pct(gone / n)} of this log.`);
+    } else lat = lon = null;
+
+    if (ch.speed && lat && /m\/s/.test(unit.speed)) {
+      // Old logs say m/s in the header. Distance covered shows which unit was really written.
+      const k = speedRatio(t, lat, lon, ch.speed);
+      if (k > .75) ch.speed = mapped(ch.speed, v => v * 2.23694);
+      else if (k === k) note('info', 'The header says speed is in m/s, but the distance covered shows it is mph. It is shown as mph.');
+    }
+
+    // Drop channels that carry nothing.
+    if (ch.vss) {
+      const kinds = distinct(ch.vss, 4);
+      if (kinds <= 4 && ch.vss.some(v => v > 0)) {
+        delete ch.vss;
+        note('warn', 'The wheel speed input only reads a few fixed values, so its range is set wrong in the SSI-4. It is hidden.');
+      }
+    }
+    for (const k of Object.keys(ch)) {
+      if (!ch[k].some(v => v === v && v !== 0)) { delete ch[k]; note('info', `${NAMES[k]} has no readings.`); }
+    }
+    for (const k of Object.keys(r)) if (k.startsWith('x:') && distinct(r[k], 3) > 3) {
+      ch[k] = r[k]; extras.push({ key: k, label: k.slice(2), unit: unit[k].replace(/[()]/g, '') });
+    }
+    for (const k of ['gx', 'gy']) if (r[k]) ch[k] = r[k];
+    motion(r, ch, t, note);
+
+    const marks = [];
+    if (r.keyframe) r.keyframe.forEach((v, i) => { if (v > 0) marks.push({ i, n: v }); });
+    if (meta.bad) note('info', `${meta.bad} damaged ${meta.bad === 1 ? 'row was' : 'rows were'} skipped.`);
+    const step = []; for (let i = 1; i < n; i++) step.push(t[i] - t[i - 1]);
+    const dt = median(step) || .08;
+    const holes = step.filter(s => s > Math.max(1, dt * 8)).length;
+    if (holes) note('warn', `Recording paused ${holes} ${holes === 1 ? 'time' : 'times'} for over a second.`);
+
+    const log = { name: meta.name, date: meta.date, session: meta.session, n, t, dt, dur: t[n - 1], ch, lat, lon, marks, notes, extras, stuck };
+    log.state = states(log);
+    return log;
+  }
+
+  const pct = f => f > 0 && f < .01 ? 'under 1%' : Math.round(f * 100) + '%';
+
+  // A working O2 sensor always flickers. One that holds a value, or drifts in a dead straight
+  // line, for 20 seconds has stopped reporting (seen in the 2020-10-11 LogWorks export).
+  function frozen(t, d) {
+    const n = t.length, w = Math.round(10 / (t[n - 1] / n)), hop = Math.max(1, w >> 3), out = [];
+    for (let i = 0; i + w <= n; i += hop) {
+      let s = 0, q = 0, c = 0;
+      for (let j = i; j < i + w; j++) if (d[j] === d[j]) { s += d[j]; q += d[j] * d[j]; c++; }
+      if (c < w * .9 || Math.sqrt(Math.max(0, q / c - (s / c) ** 2)) > .03) continue;
+      const last = out[out.length - 1];
+      if (last && i <= last[1]) last[1] = i + w - 1; else out.push([i, i + w - 1]);
+    }
+    return out.filter(([a, b]) => t[b] - t[a] >= 20);
+  }
+
+  function metres(la1, lo1, la2, lo2) {
+    return Math.hypot((la2 - la1) * 111195, (lo2 - lo1) * 111195 * Math.cos(la1 * Math.PI / 180));
+  }
+  function speedRatio(t, lat, lon, speed) {
+    const out = [], w = Math.max(1, Math.round(10 / (t[t.length - 1] / t.length)));
+    for (let i = 0; i + w < t.length; i += w) {
+      const j = i + w, v = (speed[i] + speed[j]) / 2;
+      if (v > 10) out.push(metres(lat[i], lon[i], lat[j], lon[j]) / (t[j] - t[i]) / v);
+    }
+    return median(out);
+  }
+
+  // G-forces along the car. A box that wasn't mounted level is corrected using how it reads
+  // standing still, and turned to face forward using the speed changes seen by GPS.
+  function motion(r, ch, t, note) {
+    if (!r.accx || !r.accy || !r.accz) return;
+    const n = t.length, still = [];
+    if (!r.accx.some(v => v) && !r.accy.some(v => v)) return;
+    for (let i = 0; i < n; i++) if (ch.speed && ch.speed[i] < 1) still.push(i);
+    const use = still.length > 20 ? still : Array.from({ length: n }, (_, i) => i);
+    const ax = [r.accx, r.accy, r.accz], rest = ax.map(a => median(use.map(i => a[i])));
+    const len = Math.hypot(...rest);
+    if (Math.hypot(rest[0], rest[1]) < .15 || !(len > .5 && len < 1.6)) { ch.gx = smooth(r.accx, 3); ch.gy = smooth(r.accy, 3); return; }
+    const down = rest.map(v => -v / len), w = Math.round(1.5 / (t[n - 1] / n)) || 1;
+    const flat = i => { const a = ax.map((x, k) => x[i] - rest[k]), d = a[0] * down[0] + a[1] * down[1] + a[2] * down[2]; return a.map((v, k) => v - d * down[k]); };
+    let f = [0, 0, 0], sa = 0, sv = 0;
+    if (ch.speed) for (let i = w; i < n - w; i++) {
+      const dv = (ch.speed[i + w] - ch.speed[i - w]) * .44704 / (t[i + w] - t[i - w]) / 9.81;
+      if (dv !== dv) continue;
+      const a = flat(i); f = f.map((v, k) => v + a[k] * dv); sv += dv * dv;
+    }
+    const fl = Math.hypot(...f);
+    if (!(sv > 0) || !(fl / sv > .3)) { note('warn', 'The motion sensor was not mounted level and its direction could not be worked out, so G-forces are hidden.'); return; }
+    f = f.map(v => v / fl);
+    const right = [down[1] * f[2] - down[2] * f[1], down[2] * f[0] - down[0] * f[2], down[0] * f[1] - down[1] * f[0]];
+    const gx = new Float64Array(n), gy = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const a = flat(i); gx[i] = a[0] * f[0] + a[1] * f[1] + a[2] * f[2]; gy[i] = a[0] * right[0] + a[1] * right[1] + a[2] * right[2]; }
+    ch.gx = smooth(gx, 5); ch.gy = smooth(gy, 5);
+    note('info', 'The motion sensor was not mounted level. G-forces are corrected for that, so treat them as approximate.');
+  }
+  function smooth(a, half) {
+    const out = new Float64Array(a.length);
+    for (let i = 0; i < a.length; i++) {
+      let s = 0, c = 0;
+      for (let j = Math.max(0, i - half); j <= Math.min(a.length - 1, i + half); j++) if (a[j] === a[j]) { s += a[j]; c++; }
+      out[i] = c ? s / c : NaN;
+    }
+    return out;
+  }
+
+  function stateAt(rpm, vac, speed) {
+    if (rpm < 400) return 'off';
+    if (vac !== vac || vac === undefined) return '';
+    const hasRpm = rpm === rpm && rpm !== undefined;
+    if (hasRpm ? rpm < 1150 && !(speed >= 3) : speed < 3 && vac > 6) return 'idle';
+    if (vac < 3) return hasRpm && rpm < 1200 ? 'heavy' : 'wot';
+    return vac < 5 ? 'heavy' : vac < 12 ? 'mod' : vac < 18 ? 'light' : 'decel';
+  }
+  // Without a vacuum channel there is no way to tell the states apart.
+  function states(log) {
+    const { rpm, vac, speed, oilp } = log.ch, out = new Array(log.n).fill('');
+    if (!vac) return out;
+    for (let i = 0; i < log.n; i++) out[i] = !rpm && oilp && oilp[i] < 5 ? 'off' : stateAt(rpm ? rpm[i] : undefined, vac[i], speed ? speed[i] : undefined);
+    return out;
+  }
+
+  const at = (log, time) => {      // nearest row
+    let lo = 0, hi = log.n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (log.t[m] <= time) lo = m; else hi = m; }
+    return time - log.t[lo] <= log.t[hi] - time ? lo : hi;
+  };
+  const usable = v => v === v && v < AFR_LEAN_END;
+  function avg(a, i0, i1, ok = v => v === v) {
+    let s = 0, c = 0; for (let i = i0; i <= i1; i++) if (ok(a[i])) { s += a[i]; c++; }
+    return c ? s / c : NaN;
+  }
+  const sensors = log => ['afr1', 'afr2'].filter(k => log.ch[k]);
+
+  // Stretches where test(i) holds, joining gaps shorter than `join` seconds.
+  function runs(log, i0, i1, test, min, join = .3) {
+    const out = []; let s = -1, e = -1;
+    const end = () => { if (s >= 0 && log.t[e] - log.t[s] >= min) out.push([s, e]); s = -1; };
+    for (let i = i0; i <= i1; i++) {
+      if (s >= 0 && log.t[i] - log.t[e] > join) end();
+      if (test(i)) { if (s < 0) s = i; e = i; }
+    }
+    end(); return out;
+  }
+
+  function pulls(log, i0, i1, targets) {
+    return runs(log, i0, i1, i => log.state[i] === 'wot', .8).map(([a, b]) => {
+      const p = { a, b, t: log.t[a], dur: log.t[b] - log.t[a], afr: {}, lean: {} };
+      if (log.ch.rpm) { p.rpm0 = log.ch.rpm[a]; p.rpm1 = Math.max(...log.ch.rpm.slice(a, b + 1)); }
+      if (log.ch.speed) { p.v0 = log.ch.speed[a]; p.v1 = log.ch.speed[b]; }
+      for (const k of sensors(log)) {
+        p.afr[k] = avg(log.ch[k], a, b, v => v === v);
+        let m = -Infinity; for (let i = a; i <= b; i++) if (log.ch[k][i] > m) m = log.ch[k][i];
+        p.lean[k] = m > 0 ? m : NaN;
+      }
+      p.side = Math.max(...sensors(log).map(k => p.afr[k] > targets.wot[1] + .3 ? 1 : 0), 0) ||
+               Math.min(...sensors(log).map(k => p.afr[k] < targets.wot[0] - .3 ? -1 : 0), 0);
+      return p;
+    });
+  }
+
+  function byState(log, i0, i1, targets) {
+    const out = [];
+    for (const s of ORDER) {
+      const row = { state: s, time: 0, sensors: {} };
+      for (const k of sensors(log)) row.sensors[k] = { sum: 0, n: 0, rich: 0, on: 0, lean: 0 };
+      for (let i = i0; i <= i1; i++) {
+        if (log.state[i] !== s) continue;
+        row.time += log.dt;
+        for (const k of sensors(log)) {
+          const v = log.ch[k][i], q = row.sensors[k], g = targets[s];
+          if (v !== v) continue;
+          if (v < AFR_LEAN_END) { q.sum += v; q.n++; }
+          if (g) q[v < g[0] ? 'rich' : v > g[1] ? 'lean' : 'on']++;
+        }
+      }
+      if (row.time > 0) out.push(row);
+    }
+    return out;
+  }
+
+  // AFR by RPM (columns) and vacuum (rows, heaviest load first).
+  const GRID = { rpm0: 500, rpmStep: 500, cols: 11, vacStep: 2, rows: 10 };
+  const cellOf = (rpm, vac) => rpm < GRID.rpm0 || rpm !== rpm || vac !== vac ? -1 :
+    Math.max(0, Math.min(GRID.rows - 1, Math.floor(vac / GRID.vacStep))) * GRID.cols + Math.min(GRID.cols - 1, Math.floor((rpm - GRID.rpm0) / GRID.rpmStep));
+  function cellTarget(c, targets) {
+    const col = c % GRID.cols, vac = (Math.floor(c / GRID.cols) + .5) * GRID.vacStep, rpm = GRID.rpm0 + (col + .5) * GRID.rpmStep;
+    return targets[stateAt(rpm, vac, rpm < 1000 ? 0 : undefined)] || null;
+  }
+  function fuelTable(log, i0, i1, which) {
+    const cells = Array.from({ length: GRID.cols * GRID.rows }, () => ({ sum: 0, n: 0, first: -1, best: -1, run: 0, bestRun: 0 }));
+    const { rpm, vac } = log.ch; if (!rpm || !vac) return null;
+    const keys = which === 'both' ? sensors(log) : [which];
+    let prev = -1, start = 0;
+    for (let i = i0; i <= i1; i++) {
+      const c = cellOf(rpm[i], vac[i]);
+      if (c !== prev) { prev = c; start = i; }
+      if (c < 0) continue;
+      let s = 0, m = 0; for (const k of keys) if (log.ch[k] && usable(log.ch[k][i])) { s += log.ch[k][i]; m++; }
+      if (!m) continue;
+      const q = cells[c]; q.sum += s / m; q.n++;
+      if (i - start >= q.bestRun) { q.bestRun = i - start; q.best = start; }
+    }
+    return cells;
+  }
+
+  function findings(log, targets) {
+    const out = [], ks = sensors(log), { ch } = log, end = log.n - 1, name = k => NAMES[k];
+    const add = (level, title, detail, i) => out.push({ level, title, detail, t: i === undefined ? undefined : log.t[i] });
+    const f1 = v => v.toFixed(1);
+
+    for (const s of log.stuck) add('check', `${name(s.key)} stopped responding for ${pct(s.share)} of this drive`,
+      'Its reading was a dead straight line while the engine was working. That part is left out everywhere. Check the sensor, its controller and the cable.', s.spans[0][0]);
+    if (ch.vac && ks.length) {
+      const ps = pulls(log, 0, end, targets), lean = ps.filter(p => p.side > 0);
+      if (lean.length) {
+        const score = p => Math.max(...ks.map(k => p.afr[k] || 0)), w = lean.reduce((a, b) => b.dur > a.dur ? b : a);
+        add('check', `Lean at full throttle in ${lean.length} of ${ps.length} ${ps.length === 1 ? 'pull' : 'pulls'}`,
+          `The longest held ${f1(w.dur)} s and averaged ${ks.filter(k => w.afr[k] === w.afr[k]).map(k => `${f1(w.afr[k])} on ${name(k)}`).join(' and ') || 'no reading'}. Target is ${f1(targets.wot[0])} to ${f1(targets.wot[1])}.`, w.a);
+      } else if (ps.length) add('good', `Full throttle is not lean`, `${ps.length} ${ps.length === 1 ? 'pull' : 'pulls'}, none leaner than ${f1(targets.wot[1])} on average.`, ps[0].a);
+      else add('info', 'No full-throttle pulls', 'Vacuum never stayed under 3 inHg for 0.8 seconds, so there is nothing to judge fueling at full load.');
+    }
+    const cruise = byState(log, 0, end, targets).find(r => r.state === 'light');
+    if (cruise && cruise.time > 20 && targets.light) {
+      const all = ks.map(k => cruise.sensors[k]).filter(q => q.n), v = all.reduce((x, q) => x + q.sum, 0) / all.reduce((x, q) => x + q.n, 0), g = targets.light;
+      const off = v < g[0] - .5 ? 'rich' : v > g[1] + .5 ? 'lean' : '';
+      const held = off && runs(log, 0, end, i => log.state[i] === 'light', 3).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0];
+      if (off) add('check', `Light cruise runs ${off}`, `It averages ${f1(v)} over ${Math.round(cruise.time / 60) || 'under 1'} minutes. Target is ${f1(g[0])} to ${f1(g[1])}.`, held ? held[0] : undefined);
+      else if (all.length) add('good', 'Light cruise is close to target', `It averages ${f1(v)}. Target is ${f1(g[0])} to ${f1(g[1])}.`);
+    }
+    if (ks.length === 2) {
+      const d = [], idx = [];
+      for (let i = 0; i <= end; i++) if (['mod', 'light', 'idle'].includes(log.state[i]) && usable(ch.afr1[i]) && usable(ch.afr2[i])) { d.push(ch.afr2[i] - ch.afr1[i]); idx.push(i); }
+      const m = median(d);
+      if (d.length > 100 && Math.abs(m) >= .5) {
+        // point at a typical moment that holds, not a spike
+        const r = runs(log, 0, end, i => Math.sign(m) * (ch.afr2[i] - ch.afr1[i]) > Math.abs(m) * .8 && usable(ch.afr1[i]) && usable(ch.afr2[i]), 2);
+        const best = r.sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+        add('check', `The two sensors disagree by ${f1(Math.abs(m))} AFR`, `${name(m > 0 ? 'afr2' : 'afr1')} reads leaner in normal driving. That can be a real difference between banks, an exhaust leak or an ageing sensor.`, best ? best[0] : idx[0]);
+      } else if (d.length > 100) add('good', 'Both sensors agree', `They sit ${f1(Math.abs(m))} AFR apart in normal driving.`);
+    }
+    for (const k of ks) {
+      let c = 0, tot = 0;
+      for (let i = 0; i <= end; i++) if (ch[k][i] === ch[k][i] && log.state[i] && !['decel', 'off'].includes(log.state[i])) { tot++; if (ch[k][i] >= AFR_LEAN_END) c++; }
+      if (tot > 100 && c / tot > .02) {
+        const r = runs(log, 0, end, i => ch[k][i] >= AFR_LEAN_END && !['decel', 'off'].includes(log.state[i]), .5).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+        add('check', `${name(k)} reads almost pure air ${pct(c / tot)} of the time`, `It goes past ${AFR_LEAN_END} with the throttle open. Suspect a misfire, an exhaust leak near the sensor or the sensor itself.`, r ? r[0] : undefined);
+      }
+    }
+    if (ch.oilp && ch.rpm) {
+      const low = runs(log, 0, end, i => ch.rpm[i] > 1500 && ch.oilp[i] < ch.rpm[i] / 100, 1);
+      if (low.length) {
+        const [a, b] = low[0]; let j = a; for (let i = a; i <= b; i++) if (ch.oilp[i] < ch.oilp[j]) j = i;
+        add('check', 'Oil pressure fell below 10 psi per 1,000 rpm', `${Math.round(ch.oilp[j])} psi at ${Math.round(ch.rpm[j])} rpm. This is a rule of thumb, so check it against your gauge.`, a);
+      } else add('good', 'Oil pressure kept up with RPM', 'It stayed above 10 psi per 1,000 rpm, a common rule of thumb.');
+      const idle = runs(log, 0, end, i => log.state[i] === 'idle' && ch.rpm[i] > 700 && (!ch.oilt || ch.oilt[i] > 180), 3);
+      if (idle.length) {
+        const worst = idle.map(([a, b]) => ({ a, v: avg(ch.oilp, a, b) })).sort((a, b) => a.v - b.v)[0];
+        add('info', `Warm idle oil pressure is down to ${Math.round(worst.v)} psi`, 'The lowest average over any idle of three seconds or more with warm oil.', worst.a);
+      }
+    }
+    if (ch.oilt) {
+      let j = 0; for (let i = 0; i <= end; i++) if (!(ch.oilt[i] <= ch.oilt[j])) if (ch.oilt[i] === ch.oilt[i]) j = i;
+      const hot = ch.oilt[j] > 250;
+      add(hot ? 'check' : 'info', `Oil peaked at ${Math.round(ch.oilt[j])} °F`, hot ? 'Over 250 °F is hot for conventional oil.' : 'Under 250 °F.', j);
+    }
+    const rank = { check: 0, info: 1, good: 2 };
+    return out.sort((a, b) => rank[a.level] - rank[b.level]);
+  }
+
+  function distance(log, i0 = 0, i1 = log.n - 1) {   // miles, from GPS speed so standing still adds nothing
+    if (!log.ch.speed) return NaN;
+    let d = 0; for (let i = i0 + 1; i <= i1; i++) if (log.ch.speed[i] === log.ch.speed[i]) d += log.ch.speed[i] * Math.min(1, log.t[i] - log.t[i - 1]) / 3600;
+    return d;
+  }
+  const defaultTargets = () => Object.fromEntries(ORDER.map(k => [k, STATES[k].target && [...STATES[k].target]]));
+  return { STATES, ORDER, NAMES, GRID, AFR_LEAN_END, parse, at, avg, usable, sensors, pulls, byState, fuelTable, cellOf, cellTarget, findings, distance, defaultTargets, pct, median };
+})();
+if (typeof module !== 'undefined') module.exports = Core;
+</script>
+<script>
+// ───────── Page
+{
+  const $ = id => document.getElementById(id), C = Core, { NAMES, STATES } = C;
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('novalog.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('novalog.' + k, JSON.stringify(v)); } catch { /* private window */ } } };
+  const MODES = ['overview', 'timeline', 'fuel', 'map'];
+  const framed = (() => { try { return self !== top; } catch { return true; } })();
+
+  // One state for every mode: the open log, the time under the cursor (cur) and the visible part (a to b).
+  let logs = [], log = null, mode = 'overview', cur = 0, a = 0, b = 1, playing = false;
+  let targets = Object.assign(C.defaultTargets(), store.get('targets', {}));
+
+  const UNITS = { afr1: ['AFR', 1], afr2: ['AFR', 1], rpm: ['rpm', 0], vac: ['inHg', 1], oilp: ['psi', 0], oilt: ['°F', 0], speed: ['mph', 0], vss: ['mph', 0], gx: ['g', 2], gy: ['g', 2], alt: ['ft', 0] };
+  const unitOf = k => UNITS[k] || [log.extras.find(e => e.key === k)?.unit || '', 1];
+  const nameOf = k => NAMES[k] || log.extras.find(e => e.key === k)?.label || k;
+  const show = (k, v) => v === v && v !== undefined ? v.toFixed(unitOf(k)[1]) : '–';
+  const clock = (s, d = 0) => { const p = 10 ** d, r = Math.floor(s * p + 1e-6) / p, m = Math.floor(r / 60), x = (r - m * 60).toFixed(d); return `${m}:${x.padStart(d ? 3 + d : 2, '0')}`; };
+
+  // ── colours for canvas, resolved from the CSS variables
+  const probe = document.createElement('i'); probe.hidden = true; document.body.append(probe);
+  let paints = {};
+  const css = v => paints[v] || (probe.style.color = `var(--${v})`, paints[v] = getComputedStyle(probe).color);
+  const rgb = v => css(v).match(/[\d.]+/g).slice(0, 3).map(Number);
+  const mix = (x, y, f) => { const p = rgb(x), q = rgb(y); return `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * f)).join(',')})`; };
+  const versus = (v, t, full = 1) => {              // colour of an AFR against its target
+    if (!t || v !== v) return css('mid');
+    const d = v < t[0] ? v - t[0] : v > t[1] ? v - t[1] : 0;
+    return mix('mid', d < 0 ? 'rich' : 'lean', Math.min(1, Math.abs(d) / 1.5) * full);
+  };
+  const inkOn = c => { const [r, g, bl] = c.match(/[\d.]+/g).map(Number); return r * .299 + g * .587 + bl * .114 > 140 ? '#17181a' : '#fff'; };
+  const repaint = () => { paints = {}; if (log) draw(); };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint);
+  new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  function pen(cv) {
+    const w = cv.clientWidth, h = cv.clientHeight, r = devicePixelRatio || 1;
+    if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+    const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); g.font = '13px Barlow, system-ui, sans-serif'; g.lineJoin = 'round';
+    return [g, w, h];
+  }
+
+  // ── opening files
+  function say(text) { $('msg').hidden = !text; $('msg').firstChild.textContent = text || ''; }
+  $('msg').lastChild.onclick = () => say('');
+  function openText(text, name) {
+    try { const got = C.parse(text, name); say(''); logs = got; }
+    catch (e) { say(`${name}: ${e.friendly ? e.message : 'This file could not be read. ' + e.message}`); return; }
+    $('session').hidden = logs.length < 2;
+    $('session').innerHTML = logs.map((l, i) => `<option value="${i}">Session ${i + 1}, ${clock(l.dur)}</option>`).join('');
+    use(logs.indexOf(logs.reduce((x, y) => y.dur > x.dur ? y : x)));
+  }
+  function use(i) {
+    pause(); log = logs[i]; $('session').value = i; $('title').textContent = log.name; $('title').title = log.name;
+    cur = 0; a = 0; b = log.dur; view = null;
+    $('empty').hidden = true; document.querySelector('footer').hidden = false;
+    fillOverview(); fillTimeline(); fillFuelChoices(); fillMapChoices();
+    go(mode);
+  }
+  async function openFile(f) {
+    if (!f) return;
+    if (f.size > 200e6) return say(`${f.name} is over 200 MB, which is too large to open here.`);
+    try { openText(await f.text(), f.name); } catch { say(`${f.name} could not be read from disk.`); }
+  }
+  $('open').onclick = $('open2').onclick = () => $('pick').click();
+  $('pick').onchange = e => { openFile(e.target.files[0]); e.target.value = ''; };
+  $('session').onchange = e => use(+e.target.value);
+  let depth = 0;
+  addEventListener('dragenter', () => { depth++; document.body.classList.add('drag'); });
+  addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; document.body.classList.remove('drag'); } });
+  addEventListener('dragover', e => e.preventDefault());
+  addEventListener('drop', e => { e.preventDefault(); depth = 0; document.body.classList.remove('drag'); openFile(e.dataTransfer.files[0]); });
+
+  // ── modes
+  function go(m) {
+    mode = m; if (!log) { tabs(); return; }
+    for (const x of MODES) $(x).hidden = x !== m;
+    tabs(); document.querySelector('main').scrollTop = 0; draw();
+  }
+  const tabs = () => MODES.forEach(x => $('tab-' + x).setAttribute('aria-selected', String(x === mode)));
+  MODES.forEach(x => $('tab-' + x).onclick = () => { history.replaceState(null, '', '#' + x); go(x); });
+  const fromHash = () => { const m = location.hash.slice(1); if (MODES.includes(m) && m !== mode) go(m); };
+  addEventListener('hashchange', fromHash);
+
+  // ── the shared time
+  const row = () => C.at(log, cur);
+  const span = () => [C.at(log, a), C.at(log, b)];
+  function seek(t) { cur = Math.max(0, Math.min(log.dur, t)); if (cur < a || cur > b) { const w = b - a; a = Math.max(0, Math.min(log.dur - w, cur - w / 4)); b = a + w; draw(); } else tick(); }
+  function zoom(x, y) {
+    let lo = Math.max(0, Math.min(x, y)), hi = Math.min(log.dur, Math.max(x, y)); const min = Math.min(2, log.dur);
+    if (hi - lo < min) { const m = (lo + hi) / 2; lo = Math.max(0, Math.min(log.dur - min, m - min / 2)); hi = lo + min; }
+    a = lo; b = hi; if (cur < a || cur > b) cur = a; draw();
+  }
+  const near = (t, before, after) => { cur = t; zoom(t - before, t + after); };
+  function visit(t, len = 20) { cur = t; a = 0; b = log.dur; near(t, Math.max(5, len * .3), Math.max(15, len * 1.5)); history.replaceState(null, '', '#timeline'); go('timeline'); }
+
+  const ICON = p => `<svg width="18" height="18" viewBox="0 0 18 18"><path d="${p}"/></svg>`;
+  function pause() { playing = false; $('play').innerHTML = ICON('M4 2l12 7-12 7z'); $('play').setAttribute('aria-label', 'Play'); }
+  function play() {
+    if (cur >= b - .05) cur = a;
+    playing = true; $('play').innerHTML = ICON('M4 2h4v14H4zM10 2h4v14h-4z'); $('play').setAttribute('aria-label', 'Pause');
+    let last = performance.now();
+    requestAnimationFrame(function step(now) {
+      if (!playing) return;
+      cur += (now - last) / 1000 * +$('rate').value; last = now;
+      if (cur >= b) { if (b >= log.dur - .01) { cur = log.dur; pause(); } else { const w = b - a; a = Math.min(log.dur - w, cur - w * .1); b = a + w; draw(); } }
+      tick(); if (playing) requestAnimationFrame(step);
+    });
+  }
+  $('play').onclick = () => playing ? pause() : play(); pause();
+  $('whole').onclick = () => { a = 0; b = log.dur; draw(); };
+  addEventListener('keydown', e => {
+    if (!log || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    const s = e.shiftKey ? 10 : 1;
+    if (e.key === ' ' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SUMMARY') { e.preventDefault(); playing ? pause() : play(); }
+    else if (e.key === 'ArrowLeft') seek(cur - s); else if (e.key === 'ArrowRight') seek(cur + s);
+    else if (/^[1-4]$/.test(e.key)) $('tab-' + MODES[e.key - 1]).click();
+  });
+
+  // Everything that depends on the visible part. tick() is the cheap half, for the cursor alone.
+  function draw() {
+    if (!log) return;
+    $('whole').disabled = a <= 0 && b >= log.dur - .01; $('whole').style.opacity = $('whole').disabled ? .45 : 1;
+    if (mode === 'timeline') drawStrips();
+    if (mode === 'fuel') fillFuel();
+    if (mode === 'map') { drawBase(); }
+    tick();
+  }
+  function tick() {
+    const i = row();
+    $('clock').innerHTML = `${clock(cur, 1)}<small>of ${clock(log.dur)}</small>`;
+    drawMini();
+    if (mode === 'timeline') stripCursor(i);
+    if (mode === 'fuel') fuelCursor(i);
+    if (mode === 'map') mapCursor(i);
+    $('now').hidden = mode === 'timeline';
+    if (mode !== 'timeline') $('now').innerHTML = ['rpm', 'speed', 'vac', 'afr1', 'afr2', 'oilp', 'oilt'].filter(k => log.ch[k]).map(k => `<span>${nameOf(k)} <b>${show(k, log.ch[k][i])}</b></span>`).join('');
+  }
+
+  // ── drawing one line of data between two times, keeping peaks when many rows share a pixel
+  function trace(g, data, x, y, i0, i1, w) {
+    const { t } = log, gap = Math.max(1, log.dt * 8); let pen = false, last = -9;
+    g.beginPath();
+    const line = (px, py) => { pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true; };
+    if (i1 - i0 < w * 3) {
+      for (let i = i0; i <= i1; i++) { if (data[i] !== data[i] || t[i] - last > gap) pen = false; last = t[i]; if (data[i] === data[i]) line(x(t[i]), y(data[i])); }
+    } else for (let i = i0; i <= i1;) {
+      const px = Math.floor(x(t[i])); let lo = Infinity, hi = -Infinity, first = NaN, end = NaN, hole = t[i] - last > gap;
+      while (i <= i1 && Math.floor(x(t[i])) === px) { const v = data[i]; if (v === v) { if (first !== first) first = v; end = v; if (v < lo) lo = v; if (v > hi) hi = v; } last = t[i]; i++; }
+      if (first !== first) { pen = false; continue; }
+      if (hole) pen = false;
+      line(px, y(first)); g.lineTo(px, y(lo)); g.lineTo(px, y(hi)); g.lineTo(px, y(end));
+    }
+    g.stroke();
+  }
+  function limits(datas, i0, i1) {
+    let lo = Infinity, hi = -Infinity;
+    for (const d of datas) for (let i = i0; i <= i1; i++) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }
+    return [lo, hi];
+  }
+  function niceStep(r) { const p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m > 5 ? 10 : m > 2 ? 5 : m > 1 ? 2 : 1) * p; }
+
+  // ── the bar at the bottom
+  const mini = $('mini').firstElementChild;
+  function miniKey() { return ['rpm', 'speed', 'afr1', 'vac', 'gx'].find(k => log.ch[k]) || Object.keys(log.ch)[0]; }
+  let still = null, stillFor = '';
+  function drawMini() {
+    const [g, w, h] = pen(mini); if (!w) return;
+    const key = [w, h, logs.indexOf(log), log.name, css('dim')].join();
+    if (key !== stillFor) {      // the full trace only changes with the log, so keep a picture of it
+      stillFor = key; still = document.createElement('canvas'); still.width = mini.width; still.height = mini.height;
+      const s = still.getContext('2d'), k = miniKey(), r = devicePixelRatio || 1; s.scale(r, r);
+      if (k) { const [lo, hi] = limits([log.ch[k]], 0, log.n - 1); s.strokeStyle = css('dim'); trace(s, log.ch[k], t => t / log.dur * w, v => h - 3 - (v - lo) / (hi - lo || 1) * (h - 6), 0, log.n - 1, w); }
+    }
+    const x = t => t / log.dur * w;
+    g.fillStyle = css('faint'); g.fillRect(0, 0, w, h);
+    g.fillStyle = css('shade'); g.fillRect(x(a), 0, Math.max(2, x(b) - x(a)), h);
+    g.drawImage(still, 0, 0, w, h);
+    g.fillStyle = css('ink');
+    if (a > 0 || b < log.dur - .01) { g.fillRect(x(a) - 1, 0, 3, h); g.fillRect(x(b) - 2, 0, 3, h); }
+    for (const m of log.marks) { const p = x(log.t[m.i]); g.beginPath(); g.moveTo(p - 4, 0); g.lineTo(p + 4, 0); g.lineTo(p, 6); g.fill(); }
+    g.fillStyle = css('lean'); g.fillRect(x(cur) - 1, 0, 2, h);
+  }
+  drag(mini, (p, start, e) => {
+    const w = mini.clientWidth, t = q => q / w * log.dur;
+    if (!start.kind) {
+      const zoomed = a > 0 || b < log.dur - .01, xa = a / log.dur * w, xb = b / log.dur * w, near = e.pointerType === 'touch' ? 18 : 7;
+      start.a = a; start.b = b;
+      start.kind = zoomed && Math.abs(start.x - xa) < near ? 'a' : zoomed && Math.abs(start.x - xb) < near ? 'b' : zoomed && start.x > xa && start.x < xb ? 'move' : 'new';
+    }
+    const d = t(p.x - start.x);
+    if (start.kind === 'a') zoom(Math.min(t(p.x), start.b - 2), start.b); else if (start.kind === 'b') zoom(start.a, Math.max(t(p.x), start.a + 2));
+    else if (start.kind === 'move') { const s = start.b - start.a; a = Math.max(0, Math.min(log.dur - s, start.a + d)); b = a + s; cur = Math.max(a, Math.min(b, cur)); draw(); }
+    else zoom(t(start.x), t(p.x));
+  }, p => seek(p.x / mini.clientWidth * log.dur));
+
+  // Tells a click from a drag. move(point, start, event), click(point), done(point, start)
+  function drag(el, move, click, done) {
+    let s = null, on = false; const at = e => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    el.addEventListener('pointerdown', e => { if (e.button) return; s = at(e); on = false; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', e => { if (!s || !log) return; const p = at(e); if (on || Math.hypot(p.x - s.x, p.y - s.y) > 5) { on = true; move(p, s, e); } });
+    el.addEventListener('pointerup', e => { if (!s || !log) return; const p = at(e); on ? done?.(p, s) : click(p); s = null; });
+    el.addEventListener('pointercancel', () => { s = null; el.dispatchEvent(new Event('dragstop')); });
+  }
+
+  // ── Overview
+  function fillOverview() {
+    const { ch } = log, max = k => { const v = limits([ch[k]], 0, log.n - 1)[1]; return v.toFixed(unitOf(k)[1]); };
+    const facts = [[clock(log.dur), 'minutes recorded']], mi = C.distance(log);
+    if (mi === mi) facts.push([mi.toFixed(1), 'miles']);
+    if (ch.speed) facts.push([max('speed'), 'mph top speed']);
+    if (ch.rpm) facts.push([(+max('rpm')).toLocaleString('en-US'), 'highest rpm']);
+    if (ch.vac && C.sensors(log).length) facts.push([C.pulls(log, 0, log.n - 1, targets).length, 'full-throttle pulls']);
+    if (ch.oilt) facts.push([max('oilt') + '°', 'highest oil temp, F']);
+    if (log.marks.length) facts.push([log.marks.length, 'marks']);
+    $('facts').innerHTML = facts.map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+    const word = { check: 'Check', info: 'Note', good: 'Good' }, f = C.findings(log, targets);
+    $('finds').innerHTML = f.length ? f.map(x => { const tag = x.t === undefined ? 'div' : 'button';
+      return `<li><${tag} data-t="${x.t ?? ''}"><span class="tag ${x.level}">${word[x.level]}</span><strong>${esc(x.title)}</strong><span class="go">${x.t === undefined ? '' : clock(x.t)}</span><small>${esc(x.detail)}</small></${tag}></li>`; }).join('')
+      : '<li><div style="display:block">There is no engine data in this log to check. Timeline and Map have what was recorded.</div></li>';
+    const have = Object.keys(ch).filter(k => k !== 'alt').map(nameOf);
+    if (log.lat) have.push('GPS position');
+    $('notes').innerHTML = [`<li>${esc(log.date ? log.date + '. ' : '')}${log.n.toLocaleString('en-US')} rows, ${(1 / log.dt).toFixed(1)} a second.</li>`, `<li><strong>Recorded:</strong> ${esc(have.join(', '))}.</li>`,
+      ...log.notes.sort((x, y) => (y.level === 'warn') - (x.level === 'warn')).map(n => `<li>${n.level === 'warn' ? '<span class="tag check">Check</span> ' : ''}${esc(n.text)}</li>`)].join('');
+    $('marksBox').hidden = !log.marks.length;
+    $('marks').innerHTML = log.marks.map(m => `<li><button class="link" data-t="${log.t[m.i]}">Mark ${m.n} at ${clock(log.t[m.i])}</button></li>`).join('');
+  }
+  $('overview').onclick = e => { const x = e.target.closest('button[data-t]'); if (x) visit(+x.dataset.t); };
+
+  // ── Timeline
+  let strips = [];
+  const STRIPS = [
+    { id: 'afr', name: 'AFR', keys: { afr1: 'afr1', afr2: 'afr2' }, floor: 10, ceil: 18 }, { id: 'rpm', name: 'RPM', keys: { rpm: 'one' }, floor: 0 },
+    { id: 'vac', name: 'Vacuum', keys: { vac: 'one' }, floor: 0 }, { id: 'speed', name: 'Speed', keys: { speed: 'one', vss: 'two' }, floor: 0 },
+    { id: 'oilp', name: 'Oil pressure', keys: { oilp: 'one' }, floor: 0 }, { id: 'oilt', name: 'Oil temp', keys: { oilt: 'one' } },
+    { id: 'g', name: 'G-forces', keys: { gx: 'one', gy: 'two' } }, { id: 'alt', name: 'Altitude', keys: { alt: 'one' } },
+  ];
+  const SHORT = { afr1: '1', afr2: '2', speed: 'GPS', vss: 'wheel', gx: 'fwd', gy: 'side' };
+  function fillTimeline() {
+    const all = [...STRIPS, ...log.extras.map(e => ({ id: e.key, name: e.label, keys: { [e.key]: 'one' } }))].filter(s => Object.keys(s.keys).some(k => log.ch[k]));
+    const off = store.get('hidden', ['alt', 'oilt', ...log.extras.map(e => e.key)]);
+    const on = all.filter(s => !off.includes(s.id)); if (!on.length) on.push(...all);
+    $('chips').innerHTML = all.map(s => `<button data-id="${esc(s.id)}" aria-pressed="${on.includes(s)}">${esc(s.name)}</button>`).join('') + `<small>${log.ch.vac ? 'Shaded: full throttle. ' : ''}Drag to zoom.</small>`;
+    $('strips').innerHTML = on.map(s => `<div class="strip"><div><h3>${esc(s.name)}${/^(afr|rpm)$/.test(s.id) ? '' : ', ' + esc(unitOf(Object.keys(s.keys).find(k => log.ch[k]))[0])}</h3>${Object.entries(s.keys).filter(([k]) => log.ch[k]).map(([k, c]) => `<div class="val" style="--c:var(--${c})"><span data-k="${esc(k)}"></span>${SHORT[k] && Object.keys(s.keys).filter(q => log.ch[q]).length > 1 ? `<i>${SHORT[k]}</i>` : ''}</div>`).join('')}</div><div class="hold"><canvas></canvas><canvas style="pointer-events:none"></canvas></div></div>`).join('');
+    strips = on.map((s, i) => { const el = $('strips').children[i], [cv, top] = el.querySelectorAll('canvas'); return { ...s, el, cv, top, keys: Object.entries(s.keys).filter(([k]) => log.ch[k]) }; });
+    for (const s of strips) {
+      let picked = null;
+      drag(s.cv, (p, st) => { picked = [st.x, p.x]; strips.forEach(q => q.pick = picked); stripCursor(row()); },
+        p => seek(a + p.x / s.cv.clientWidth * (b - a)),
+        () => { const w = s.cv.clientWidth, t = q => a + q / w * (b - a), [x, y] = picked; strips.forEach(q => q.pick = null); zoom(t(x), t(y)); });
+      s.cv.addEventListener('dragstop', () => { strips.forEach(q => q.pick = null); stripCursor(row()); });
+      s.cv.ondblclick = () => $('whole').click();
+      s.cv.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons && !playing) { cur = a + e.offsetX / s.cv.clientWidth * (b - a); tick(); } });
+      s.cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const t = a + e.offsetX / s.cv.clientWidth * (b - a), f = Math.exp(e.deltaY * .003); zoom(t - (t - a) * f, t + (b - t) * f); }, { passive: false });
+    }
+  }
+  $('chips').onclick = e => {
+    const id = e.target.dataset.id; if (!id) return;
+    const btns = [...$('chips').querySelectorAll('button')], me = e.target.getAttribute('aria-pressed') === 'true';
+    if (me && btns.filter(x => x.getAttribute('aria-pressed') === 'true').length === 1) return;
+    const known = new Set(store.get('hidden', ['alt', 'oilt', ...log.extras.map(x => x.key)])); me ? known.add(id) : known.delete(id);
+    store.set('hidden', [...known]); fillTimeline(); draw();
+  };
+  function drawStrips() {
+    const [i0, i1] = span(), shade = [];
+    for (let i = i0, s = -1; i <= i1 + 1; i++) { const w = i <= i1 && log.state[i] === 'wot'; if (w && s < 0) s = i; if (!w && s >= 0) { shade.push([log.t[s], log.t[i - 1] + log.dt]); s = -1; } }
+    strips.forEach((s, n) => {
+      const [g, w, h] = pen(s.cv); if (!w) return;
+      const x = t => (t - a) / (b - a) * w; let [lo, hi] = limits(s.keys.map(([k]) => log.ch[k]), Math.max(0, i0 - 1), Math.min(log.n - 1, i1 + 1));
+      if (lo > hi) { g.fillStyle = css('dim'); g.fillText('No readings in this part', 12, h / 2); s.y = null; return; }
+      if (s.floor !== undefined) lo = s.id === 'afr' ? Math.min(Math.max(lo, 9), s.floor + 1) : Math.min(lo, s.floor); if (s.ceil) hi = Math.min(Math.max(hi, 15), s.ceil);
+      if (hi - lo < 1e-6) { hi += 1; lo -= 1; } const pad = (hi - lo) * .06; if (s.floor !== 0) lo -= pad; hi += pad;
+      const y = v => h - 3 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (h - 6); s.y = y;
+      g.fillStyle = css('shade'); for (const [p, q] of shade) g.fillRect(x(p), 0, Math.max(1, x(q) - x(p)), h);
+      const step = niceStep((hi - lo) / Math.max(1.5, h / 48)); g.strokeStyle = css('line'); g.lineWidth = 1; g.fillStyle = css('dim');
+      const labels = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const p = Math.round(y(v)) + .5; g.beginPath(); g.moveTo(0, p); g.lineTo(w, p); g.stroke(); if (p > 14 && p < h - 4) labels.push([v, p]); }
+      const last = n === strips.length - 1, tstep = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200].find(s => s >= (b - a) / (w / 80)) || 3600;
+      const times = []; for (let t = Math.ceil(a / tstep) * tstep; t <= b; t += tstep) { const p = Math.round(x(t)) + .5; g.beginPath(); g.moveTo(p, 0); g.lineTo(p, h); g.stroke(); if (last && p > 34 && p < w - 34) times.push([clock(t), p]); }
+      g.lineWidth = i1 - i0 > w * 3 ? 1.2 : 2; for (const [k, c] of s.keys) { g.strokeStyle = css(c); trace(g, log.ch[k], x, y, Math.max(0, i0 - 1), Math.min(log.n - 1, i1 + 1), w); }
+      // labels last, on a small plate, so the trace never runs through them
+      const tag = (text, px, py) => { const m = g.measureText(text).width; g.globalAlpha = .8; g.fillStyle = css('panel'); g.fillRect(px - 2, py - 11, m + 4, 14); g.globalAlpha = 1; g.fillStyle = css('dim'); g.fillText(text, px, py); };
+      const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9)); for (const [v, p] of labels) tag(v.toFixed(dec), 6, p - 2); for (const [v, p] of times) tag(v, p + 3, h - 4);
+    });
+  }
+  function stripCursor(i) {
+    for (const s of strips) {
+      const [g, w, h] = pen(s.top); if (!w) continue; const p = (cur - a) / (b - a) * w;
+      if (s.pick) { g.globalAlpha = .2; g.fillStyle = css('ink'); g.fillRect(Math.min(...s.pick), 0, Math.abs(s.pick[1] - s.pick[0]), h); g.globalAlpha = 1; }
+      g.fillStyle = css('ink'); g.fillRect(p - .5, 0, 1, h);
+      if (s === strips[0]) for (const m of log.marks) { const q = (log.t[m.i] - a) / (b - a) * w; if (q >= 0 && q <= w) { g.beginPath(); g.moveTo(q - 5, 0); g.lineTo(q + 5, 0); g.lineTo(q, 8); g.fill(); } }
+      for (const [k, c] of s.keys) {
+        const v = log.ch[k][i]; s.el.querySelector(`[data-k="${CSS.escape(k)}"]`).textContent = show(k, v);
+        if (v === v && s.y) { g.beginPath(); g.arc(p, s.y(v), 4, 0, 7); g.fillStyle = css(c); g.fill(); g.lineWidth = 2; g.strokeStyle = css('panel'); g.stroke(); }
+      }
+    }
+  }
+
+  // ── Fuel
+  let cells = null;
+  function fillFuelChoices() {
+    const ks = C.sensors(log);
+    $('bank').innerHTML = (ks.length > 1 ? '<option value="both">Average of both</option>' : '') + ks.map(k => `<option value="${k}">${NAMES[k]}</option>`).join('');
+    const why = !ks.length ? 'There are no AFR readings. ' : !log.ch.vac ? 'There is AFR but no vacuum, so load is unknown. The Timeline still shows AFR. ' : '';
+    $('noFuel').hidden = !why; $('hasFuel').hidden = !!why; $('noFuelWhy').textContent = why + 'This mode needs AFR and vacuum from the gauges.';
+  }
+  $('bank').onchange = draw;
+  function fillFuel() {
+    if ($('hasFuel').hidden) return;
+    const [i0, i1] = span(), G = C.GRID, ks = C.sensors(log), part = a > 0 || b < log.dur - .01;
+    cells = C.fuelTable(log, i0, i1, $('bank').value);
+    if (!cells) $('grid').innerHTML = '<tbody><tr><td style="font-family:Barlow,sans-serif">This log has no RPM, so there is no RPM table. The lists beside it still work.</td></tr></tbody>';
+    else {
+      let html = '<colgroup><col></colgroup><thead><tr><th>inHg</th>' + Array.from({ length: G.cols }, (_, c) => `<th>${G.rpm0 + c * G.rpmStep}${c === G.cols - 1 ? '+' : ''}</th>`).join('') + '</tr></thead><tbody>';
+      for (let r = 0; r < G.rows; r++) {
+        html += `<tr><th>${r * G.vacStep}–${r === G.rows - 1 ? '20' : (r + 1) * G.vacStep}</th>`;
+        for (let c = 0; c < G.cols; c++) {
+          const id = r * G.cols + c, q = cells[id]; if (!q.n) { html += `<td data-c="${id}"></td>`; continue; }
+          const v = q.sum / q.n, t = C.cellTarget(id, targets), thin = q.n * log.dt < 1, bg = versus(v, t, thin ? .45 : 1);
+          html += `<td data-c="${id}" class="${thin ? 'thin' : ''}"><button style="background:${bg};color:${inkOn(bg)}" title="${v.toFixed(2)} AFR over ${(q.n * log.dt).toFixed(1)} s. ${t ? `Target ${t[0]} to ${t[1]}` : 'No target off throttle'}">${v.toFixed(1)}</button></td>`;
+        }
+        html += '</tr>';
+      }
+      $('grid').innerHTML = html + '</tbody>';
+    }
+    const ps = C.pulls(log, i0, i1, targets), T = targets.wot;
+    const word = p => p.side > 0 ? '<span class="tag check">Lean</span>' : p.side < 0 ? '<span class="tag check">Rich</span>' : '<span class="tag good">On target</span>';
+    $('pulls').innerHTML = ps.length ? `<table><thead><tr><th>At</th><th class="n">Held</th>${log.ch.rpm ? '<th class="n">RPM</th>' : ''}${ks.map(k => `<th class="n">${NAMES[k]}</th>`).join('')}<th class="n">Leanest</th><th></th></tr></thead><tbody>` + ps.map(p => `<tr><td><button class="link" data-t="${p.t}" data-d="${p.dur}">${clock(p.t)}</button></td><td class="n">${p.dur.toFixed(1)} s</td>${log.ch.rpm ? `<td class="n">${Math.round(p.rpm0)}–${Math.round(p.rpm1)}</td>` : ''}${ks.map(k => `<td class="n">${show(k, p.afr[k])}</td>`).join('')}<td class="n">${show('afr1', Math.max(...ks.map(k => p.lean[k]).filter(v => v === v)))}</td><td>${word(p)}</td></tr>`).join('') + `</tbody></table><small>AFR is the average over each pull, and leanest is its single highest reading. Target ${T[0]} to ${T[1]}.</small>`
+      : `<p class="dim">None ${part ? 'in this part' : 'in this log'}. A pull is vacuum under 3 inHg for 0.8 seconds or more.</p>`;
+    const rows = C.byState(log, i0, i1, targets).filter(r => r.state !== 'off');
+    $('states').innerHTML = `<table><thead><tr><th>State</th><th class="n">Time</th>${ks.map(k => `<th class="n">${NAMES[k]}</th>`).join('')}<th>Rich, on target, lean</th></tr></thead><tbody>` + rows.map(r => {
+      const s = { rich: 0, on: 0, lean: 0 }; for (const k of ks) for (const q in s) s[q] += r.sensors[k][q]; const tot = s.rich + s.on + s.lean;
+      return `<tr><td>${STATES[r.state].label}<br><small>${STATES[r.state].range}</small></td><td class="n">${clock(r.time)}</td>${ks.map(k => `<td class="n">${show(k, r.sensors[k].n ? r.sensors[k].sum / r.sensors[k].n : NaN)}</td>`).join('')}<td>${tot ? `<div class="split" title="${C.pct(s.rich / tot)} rich, ${C.pct(s.on / tot)} on target, ${C.pct(s.lean / tot)} lean"><i style="flex:${s.rich};background:var(--rich)"></i><i style="flex:${s.on};background:var(--mid)"></i><i style="flex:${s.lean};background:var(--lean)"></i></div><small>${C.pct(s.on / tot)} on target</small>` : '<small>No target</small>'}</td></tr>`;
+    }).join('') + '</tbody></table>';
+  }
+  function fuelCursor(i) {
+    if (!cells || !log.ch.rpm || !log.ch.vac) return;
+    $('grid').querySelector('.now')?.classList.remove('now');
+    const c = C.cellOf(log.ch.rpm[i], log.ch.vac[i]); if (c >= 0) $('grid').querySelector(`td[data-c="${c}"]`)?.classList.add('now');
+  }
+  $('grid').onclick = e => { const td = e.target.closest('td[data-c]'), q = td && cells?.[td.dataset.c]; if (q?.n) visit(log.t[q.best], q.bestRun * log.dt); };
+  $('pulls').onclick = e => { const x = e.target.closest('[data-t]'); if (x) visit(+x.dataset.t, +x.dataset.d); };
+  function fillTargets() {
+    $('targets').innerHTML = C.ORDER.filter(k => targets[k]).map(k => `<span>${STATES[k].label}</span>${[0, 1].map(j => `<input type="number" step="0.1" min="9" max="20" id="t-${k}-${j}" aria-label="${STATES[k].label} ${j ? 'highest' : 'lowest'} AFR" value="${targets[k][j]}">`).join('')}`).join('');
+  }
+  $('targets').onchange = e => {
+    const [, k, j] = e.target.id.split('-'), v = +e.target.value, next = [...targets[k]]; next[j] = v;
+    if (!(v >= 9 && v <= 20) || next[0] > next[1]) { e.target.value = targets[k][j]; return; }
+    targets[k] = next; store.set('targets', targets); if (log) { fillOverview(); draw(); }
+  };
+  $('reset').onclick = () => { targets = C.defaultTargets(); store.set('targets', targets); fillTargets(); if (log) { fillOverview(); draw(); } };
+  fillTargets();
+
+  // ── Map
+  let view = null, base = null, pts = null;       // view: centre in world units (0 to 1) and pixels per world
+  const world = (la, lo) => [(lo + 180) / 360, .5 - Math.log(Math.tan(Math.PI / 4 + la * Math.PI / 360)) / (2 * Math.PI)];
+  function fillMapChoices() {
+    const opts = ['speed', 'afr1', 'afr2', 'rpm', 'vac', 'gx', 'gy', 'oilp', 'alt'].filter(k => log.ch[k]);
+    $('paint').innerHTML = opts.map(k => `<option value="${k}">${nameOf(k)}</option>`).join('');
+    pts = null; if (log.lat) { pts = [new Float64Array(log.n), new Float64Array(log.n)]; for (let i = 0; i < log.n; i++) { const [x, y] = world(log.lat[i], log.lon[i]); pts[0][i] = x; pts[1][i] = y; } }
+    $('mapTitle').textContent = log.lat ? 'Route' : 'No GPS in this log'; $('paint').hidden = !log.lat; $('mapKey').hidden = !log.lat; document.querySelector('.zoom').hidden = !log.lat;
+    $('streetsBox').hidden = framed || !log.lat; $('ggBox').hidden = !log.ch.gx;
+  }
+  const route = $('route');
+  function fit() {
+    const [i0, i1] = span(); const [x0, x1] = limits([pts[0]], i0, i1), [y0, y1] = limits([pts[1]], i0, i1), w = route.clientWidth, h = route.clientHeight;
+    view = x0 > x1 ? { x: .5, y: .5, k: 256 } : { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k: Math.min((w - 60) / (x1 - x0 || 1e-7), (h - 60) / (y1 - y0 || 1e-7), 256 * 2 ** 19) };
+    view.for = a + '/' + b;
+  }
+  const tiles = new Map();
+  function drawTiles(g, w, h) {
+    const z = Math.max(1, Math.min(19, Math.round(Math.log2(view.k / 256)))), n = 2 ** z, s = view.k / n, ox = w / 2 - view.x * view.k, oy = h / 2 - view.y * view.k;
+    for (let x = Math.floor(-ox / s); x * s + ox < w; x++) for (let y = Math.max(0, Math.floor(-oy / s)); y * s + oy < h && y < n; y++) {
+      const id = `${z}/${(x % n + n) % n}/${y}`; let im = tiles.get(id);
+      if (!im) { im = new Image(); im.onload = () => mode === 'map' && draw(); im.src = `https://tile.openstreetmap.org/${id}.png`; tiles.set(id, im); }
+      if (im.complete && im.naturalWidth) g.drawImage(im, x * s + ox, y * s + oy, s + .5, s + .5);
+    }
+  }
+  function drawBase() {
+    drawGG();
+    const [g, w, h] = pen(route); if (!w) return;
+    if (!pts) { g.fillStyle = css('dim'); g.fillText('The logger had no position while this was recorded.', 12, 24); $('attr').hidden = true; return; }
+    if (!view || (view.for && view.for !== a + '/' + b)) fit();
+    const X = i => (pts[0][i] - view.x) * view.k + w / 2, Y = i => (pts[1][i] - view.y) * view.k + h / 2, [i0, i1] = span();
+    const streets = $('streets').checked && !$('streetsBox').hidden; $('attr').hidden = !streets; if (streets) drawTiles(g, w, h);
+    g.lineCap = 'round';
+    const line = (from, to, color, width) => { g.beginPath(); let on = false; for (let i = from; i <= to; i++) { if (pts[0][i] !== pts[0][i]) { on = false; continue; } on ? g.lineTo(X(i), Y(i)) : g.moveTo(X(i), Y(i)); on = true; } g.strokeStyle = color; g.lineWidth = width; g.stroke(); };
+    line(0, log.n - 1, css(streets ? 'panel' : 'line'), streets ? 9 : 4);
+    const k = $('paint').value, d = log.ch[k], afr = k.startsWith('afr'), [lo, hi] = limits([d], i0, i1);
+    const steps = 9, tone = i => { const v = d[i]; if (v !== v) return css('dim'); if (afr) return versus(v, targets[log.state[i]]); return shades[Math.max(0, Math.min(steps - 1, Math.floor((v - lo) / (hi - lo || 1) * steps)))]; };
+    const shades = Array.from({ length: steps }, (_, i) => mix('mid', 'one', .15 + .85 * i / (steps - 1)));
+    for (let i = i0, s = i0, c = tone(i0); i <= i1; i++) { const n = i < i1 ? tone(i + 1) : null; if (n !== c) { line(s, Math.min(i1, i + 1), c, 5); s = i + 1; c = n; } }
+    g.fillStyle = css('ink'); for (const m of log.marks) if (pts[0][m.i] === pts[0][m.i]) { g.beginPath(); g.arc(X(m.i), Y(m.i), 4, 0, 7); g.fill(); }
+    // scale bar
+    if (view.k > 0) { const mpp = 40075016 * Math.cos(log.lat.find(v => v === v) * Math.PI / 180) / view.k / 1609.34, len = niceStep(mpp * 90), px = len / mpp; g.fillRect(12, h - 14, px, 2); g.fillText(len < .1 ? `${Math.round(len * 5280)} ft` : `${+len.toPrecision(2)} mi`, 12, h - 20); }
+    $('mapKey').innerHTML = afr ? '<span>Richer than target</span><span class="ramp"></span><span>Leaner</span>' : `<span>${show(k, lo)}</span><span class="ramp" style="background:linear-gradient(90deg,${shades[0]},${shades[steps - 1]})"></span><span>${show(k, hi)} ${esc(unitOf(k)[0])}</span>`;
+    base = document.createElement('canvas'); base.width = route.width; base.height = route.height; base.getContext('2d').drawImage(route, 0, 0);
+  }
+  function mapCursor(i) {
+    dotGG(i);
+    if (!pts || !base) return; const g = route.getContext('2d'), w = route.clientWidth, h = route.clientHeight;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, route.width, route.height); g.drawImage(base, 0, 0); g.restore();
+    if (pts[0][i] !== pts[0][i]) return;
+    g.beginPath(); g.arc((pts[0][i] - view.x) * view.k + w / 2, (pts[1][i] - view.y) * view.k + h / 2, 8, 0, 7); g.fillStyle = css('ink'); g.fill(); g.lineWidth = 3; g.strokeStyle = css('panel'); g.stroke();
+  }
+  const scale = (f, x = route.clientWidth / 2, y = route.clientHeight / 2) => { const dx = (x - route.clientWidth / 2) / view.k, dy = (y - route.clientHeight / 2) / view.k; const k = Math.max(256, Math.min(256 * 2 ** 21, view.k * f)), r = 1 - view.k / k; view = { x: view.x + dx * r, y: view.y + dy * r, k }; draw(); };
+  $('zin').onclick = () => scale(1.6); $('zout').onclick = () => scale(1 / 1.6); $('zfit').onclick = () => { view = null; draw(); };
+  route.addEventListener('wheel', e => { if (!pts) return; e.preventDefault(); scale(Math.exp(-e.deltaY * .0015), e.offsetX, e.offsetY); }, { passive: false });
+  route.style.touchAction = 'none';
+  drag(route, (p, s) => { if (!pts) return; s.v ??= view; view = { x: s.v.x - (p.x - s.x) / view.k, y: s.v.y - (p.y - s.y) / view.k, k: view.k }; draw(); }, p => {
+    if (!pts) return; const [i0, i1] = span(); let best = -1, d = 900;
+    for (let i = i0; i <= i1; i++) { const q = ((pts[0][i] - view.x) * view.k + route.clientWidth / 2 - p.x) ** 2 + ((pts[1][i] - view.y) * view.k + route.clientHeight / 2 - p.y) ** 2; if (q < d) { d = q; best = i; } }
+    if (best >= 0) seek(log.t[best]);
+  });
+  $('paint').onchange = $('streets').onchange = draw;
+
+  let ggBase = null, ggMax = 1;
+  function drawGG() {
+    if (!log.ch.gx) return; const cv = $('gg'), [g, w, h] = pen(cv); if (!w) return;
+    const [i0, i1] = span(), { gx, gy } = log.ch, m = Math.max(...limits([gx, gy], i0, i1).map(Math.abs)); ggMax = m > .75 ? 1 : m > .5 ? .75 : .5;
+    const R = w / 2 - 22, X = v => w / 2 + v / ggMax * R, Y = v => h / 2 - v / ggMax * R;
+    g.strokeStyle = css('line'); g.fillStyle = css('dim');
+    for (let r = .25; r <= ggMax + .01; r += .25) { g.beginPath(); g.arc(w / 2, h / 2, r / ggMax * R, 0, 7); g.stroke(); }
+    g.fillText(`${ggMax} g`, w / 2 + 4, Y(ggMax) + 14); g.textAlign = 'center'; g.fillText('Speeding up', w / 2, 13); g.fillText('Braking', w / 2, h - 5); g.textAlign = 'left';
+    g.globalAlpha = .35; g.fillStyle = css('one'); const jump = Math.max(1, Math.floor((i1 - i0) / 6000)); for (let i = i0; i <= i1; i += jump) if (gx[i] === gx[i]) g.fillRect(X(gy[i]) - 1.5, Y(gx[i]) - 1.5, 3, 3); g.globalAlpha = 1;
+    ggBase = document.createElement('canvas'); ggBase.width = cv.width; ggBase.height = cv.height; ggBase.getContext('2d').drawImage(cv, 0, 0);
+    const [bk, ac] = limits([gx], i0, i1), [l, r] = limits([gy], i0, i1); $('ggText').textContent = `Peaks: ${ac.toFixed(2)} g speeding up, ${Math.max(0, -bk).toFixed(2)} g braking, ${Math.max(-l, r).toFixed(2)} g in corners.`;
+  }
+  function dotGG(i) {
+    if (!log.ch.gx || !ggBase) return; const cv = $('gg'), g = cv.getContext('2d'), w = cv.clientWidth, h = cv.clientHeight, R = w / 2 - 22;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(ggBase, 0, 0); g.restore();
+    const x = log.ch.gy[i], y = log.ch.gx[i]; if (x !== x) return; g.beginPath(); g.arc(w / 2 + x / ggMax * R, h / 2 - y / ggMax * R, 6, 0, 7); g.fillStyle = css('ink'); g.fill(); g.lineWidth = 2; g.strokeStyle = css('panel'); g.stroke();
+  }
+
+  // ── saving the visible part, as shown (vacuum positive, lost readings blank)
+  $('save').hidden = framed;
+  $('save').onclick = () => {
+    const [i0, i1] = span(), ks = Object.keys(log.ch), out = [['time', ...ks.map(nameOf), ...(log.lat ? ['lat', 'lon'] : [])].map(s => s.replace(/,/g, ' ')).join()];
+    out.push(['(s)', ...ks.map(k => `(${k === 'vac' ? 'inHgVac' : unitOf(k)[0]})`), ...(log.lat ? ['(deg)', '(deg)'] : [])].join());
+    const f = (v, d) => v === v ? v.toFixed(d) : '';
+    for (let i = i0; i <= i1; i++) out.push([log.t[i].toFixed(3), ...ks.map(k => f(log.ch[k][i], 2)), ...(log.lat ? [f(log.lat[i], 7), f(log.lon[i], 7)] : [])].join());
+    const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([out.join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    link.download = `${log.name.replace(/\.\w+$/, '')} ${clock(a).replace(':', '.')}-${clock(b).replace(':', '.')}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  };
+
+  // ── start
+  const ro = new ResizeObserver(() => { if (log) { if (view?.for) view = null; draw(); } }); ro.observe(document.querySelector('main')); ro.observe($('mini'));
+  document.fonts?.ready.then(() => log && draw());
+  // A page that carries this viewer can offer logs of its own: window.SAMPLES = [{ name, file }]
+  const samples = window.SAMPLES || [];
+  const sample = async s => { try { const r = await fetch(s.file); if (!r.ok) throw 0; openText(await r.text(), s.name); } catch { say(`${s.name} did not load.`); } };
+  if (samples.length) {
+    const pick = document.createElement('select'); pick.id = 'sample'; pick.setAttribute('aria-label', 'Example logs');
+    pick.innerHTML = '<option value="">Examples</option>' + samples.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join('');
+    pick.onchange = () => { if (pick.value) sample(samples[pick.value]); pick.value = ''; }; $('open').before(pick);
+  }
+  fromHash(); tabs(); if (samples.length) sample(samples[0]);
+}
+</script>
+</body>
+</html>
