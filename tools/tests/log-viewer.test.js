@@ -31,6 +31,11 @@ test('full-throttle pull is found and judged against the target', () => {
   assert.equal(rest.length, 0); near(p.t, 8); near(p.dur, 3.92); assert.equal(p.side, 1); near(p.afr.afr1, 14.6); near(p.afr.afr2, 12.5);
   assert.match(Core.findings(l, T)[0].title, /Lean at full throttle in 1 of 1 pull/);
 });
+test('a lean spike is reported even when the pull averages on target', () => {
+  const [l] = Core.parse(firmware(400, i => i >= 100 && i < 200 ? { map: -1, rpm: 3000, afr: (i < 110 ? 17 : 12) + wob(i) / 3, afr1: 12.5 + wob(i) / 3 } : {}));
+  const [p] = Core.pulls(l, 0, l.n - 1, T); assert.equal(p.side, 0); near(p.spike, .8);
+  assert.ok(Core.findings(l, T).some(f => /Lean spike in a pull/.test(f.title)));
+});
 test('LogWorks export: sessions split, sensors in chain order, stuck speed hidden', () => {
   const rows = (t0, mph) => Array.from({ length: 100 }, (_, i) => `${(i * .08192).toFixed(5)},50,200,${(14 + wob(i)).toFixed(2)},${(12 + wob(i, 2)).toFixed(2)},1900,-14.2,${i % 2 ? mph : 0}`).join('\r\n');
   const h = 'time,OIL_P,COOLANT,AFR1,AFR,RPM,MAP,MPH\r\n(sec),(PSIa),(degF),(AFR),(AFR),(RPM),(inHgVac),(mph)\r\n';

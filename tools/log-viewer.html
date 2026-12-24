@@ -440,6 +440,9 @@ const Core = (() => {
       }
       p.side = Math.max(...sensors(log).map(k => p.afr[k] > targets.wot[1] + .3 ? 1 : 0), 0) ||
                Math.min(...sensors(log).map(k => p.afr[k] < targets.wot[0] - .3 ? -1 : 0), 0);
+      // the average can be fine and still hide a lean spike as the throttle opens
+      p.spike = p.side > 0 ? 0 : Math.max(0, ...sensors(log).map(k => { let s = 0; for (let i = a; i <= b; i++) if (log.ch[k][i] > targets.wot[1] + 1) s += log.dt; return s; }));
+      if (p.spike < .3) p.spike = 0;
       return p;
     });
   }
@@ -502,8 +505,11 @@ const Core = (() => {
         const score = p => Math.max(...ks.map(k => p.afr[k] || 0)), w = lean.reduce((a, b) => b.dur > a.dur ? b : a);
         add('check', `Lean at full throttle in ${lean.length} of ${ps.length} ${ps.length === 1 ? 'pull' : 'pulls'}`,
           `The longest held ${f1(w.dur)} s and averaged ${ks.filter(k => w.afr[k] === w.afr[k]).map(k => `${f1(w.afr[k])} on ${name(k)}`).join(' and ') || 'no reading'}. Target is ${f1(targets.wot[0])} to ${f1(targets.wot[1])}.`, w.a);
-      } else if (ps.length) add('good', `Full throttle is not lean`, `${ps.length} ${ps.length === 1 ? 'pull' : 'pulls'}, none leaner than ${f1(targets.wot[1])} on average.`, ps[0].a);
-      else add('info', 'No full-throttle pulls', 'Vacuum never stayed under 3 inHg for 0.8 seconds, so there is nothing to judge fueling at full load.');
+      } else if (ps.length && !ps.some(p => p.spike)) add('good', `Full throttle is not lean`, `${ps.length} ${ps.length === 1 ? 'pull' : 'pulls'}, none leaner than ${f1(targets.wot[1])} on average.`, ps[0].a);
+      const sp = ps.filter(p => p.spike);
+      if (sp.length) { const w = sp.reduce((x, y) => y.spike > x.spike ? y : x), top = Math.max(...ks.map(k => w.lean[k]).filter(v => v === v));
+        add('check', `Lean spike in ${sp.length === 1 ? 'a pull' : sp.length + ' pulls'} that ${sp.length === 1 ? 'averages' : 'average'} fine`, `It spent ${f1(w.spike)} of ${f1(w.dur)} s more than 1 AFR over target and peaked at ${f1(top)}.`, w.a); }
+      if (!ps.length) add('info', 'No full-throttle pulls', 'Vacuum never stayed under 3 inHg for 0.8 seconds, so there is nothing to judge fueling at full load.');
     }
     const cruise = byState(log, 0, end, targets).find(r => r.state === 'light');
     if (cruise && cruise.time > 20 && targets.light) {
@@ -888,7 +894,7 @@ if (typeof module !== 'undefined') module.exports = Core;
       $('grid').innerHTML = html + '</tbody>';
     }
     const ps = C.pulls(log, i0, i1, targets), T = targets.wot;
-    const word = p => p.side > 0 ? '<span class="tag check">Lean</span>' : p.side < 0 ? '<span class="tag check">Rich</span>' : '<span class="tag good">On target</span>';
+    const word = p => p.side > 0 ? '<span class="tag check">Lean</span>' : p.side < 0 ? '<span class="tag check">Rich</span>' : p.spike ? '<span class="tag check">Lean spike</span>' : '<span class="tag good">On target</span>';
     $('pulls').innerHTML = ps.length ? `<table><thead><tr><th>At</th><th class="n">Held</th>${log.ch.rpm ? '<th class="n">RPM</th>' : ''}${ks.map(k => `<th class="n">${NAMES[k]}</th>`).join('')}<th class="n">Leanest</th><th></th></tr></thead><tbody>` + ps.map(p => `<tr><td><button class="link" data-t="${p.t}" data-d="${p.dur}">${clock(p.t)}</button></td><td class="n">${p.dur.toFixed(1)} s</td>${log.ch.rpm ? `<td class="n">${Math.round(p.rpm0)}–${Math.round(p.rpm1)}</td>` : ''}${ks.map(k => `<td class="n">${show(k, p.afr[k])}</td>`).join('')}<td class="n">${show('afr1', Math.max(...ks.map(k => p.lean[k]).filter(v => v === v)))}</td><td>${word(p)}</td></tr>`).join('') + `</tbody></table><small>AFR is the average over each pull, and leanest is its single highest reading. Target ${T[0]} to ${T[1]}.</small>`
       : `<p class="dim">None ${part ? 'in this part' : 'in this log'}. A pull is vacuum under 3 inHg for 0.8 seconds or more.</p>`;
     const rows = C.byState(log, i0, i1, targets).filter(r => r.state !== 'off');
