@@ -111,9 +111,11 @@ export function draw() {
   };
   for (let i = 0; i < BARS; i++) {
     const rpm = i / BARS * limits.top, lit = shown > rpm + 1;
-    ctx.fillStyle = rpm >= limits.shift ? (lit ? red : offRed) : !lit ? off : rpm >= limits.lights ? near : ink;
+    ctx.fillStyle = rpm >= limits.red ? (lit ? red : offRed) : !lit ? off : rpm >= limits.lights ? near : ink;
     slab(left + i * pitch, thick, rise(i / BARS, wide));
   }
+  ctx.fillStyle = now ? '#fff' : color('shift'); // the shift point
+  slab(x(limits.shift) - 2, 4, rise(limits.shift / limits.top, wide));
   if (peak > shown + 60) {
     ctx.fillStyle = ink;
     slab(x(Math.min(peak, limits.top)), 3, rise(Math.min(1, peak / limits.top), wide));
@@ -121,7 +123,7 @@ export function draw() {
   ctx.font = '700 19px "Nova Dash", sans-serif';
   ctx.textBaseline = 'alphabetic';
   for (let k = 0; k <= limits.top; k += 1000) {
-    ctx.fillStyle = now ? '#fff' : k >= limits.shift ? red : color('dim');
+    ctx.fillStyle = now ? '#fff' : k >= limits.red ? red : color('dim');
     ctx.textAlign = k === 0 ? 'left' : k === limits.top ? 'right' : 'center';
     ctx.fillText(k / 1000, x(k), h - 5);
   }

@@ -86,6 +86,7 @@ Tested in an ATmega2560 simulator, not yet in the car.
 The phone page is now **Analog Bridge Dash**. It works upright or sideways, with a shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen.
 
 - **The shift point and warning limits are placeholders.** The dash says "Limits not set" until they are accepted in Setup. They are saved per phone, not in the logger.
+- The tach's red zone starts at the redline, 6000 rpm by default because Magnus thinks the rev limiter is set there. The shift point is the blue mark, 5500 by default.
 - Low oil has a second, higher limit above a set RPM. Lean only warns under load (low vacuum), because lean cruise and overrun are normal. A lost AFR reading under load also warns.
 - The logger now sends to the phone every 80 ms instead of 200, so the shift light sees every reading.
 - Logs page: lists the logs on the SD card and downloads them. Its button takes the place of Keyframe while not recording, because the card can't do both. Keep the key on during a download.

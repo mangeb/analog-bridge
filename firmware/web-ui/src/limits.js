@@ -9,6 +9,7 @@ export const FIELDS = [
   // key, label, unit, placeholder, step, min, max, decimals
   ['lights', 'Shift lights begin', 'rpm', 4500, 100, 1000, 9000, 0],
   ['shift', 'Shift now', 'rpm', 5500, 100, 1500, 9500, 0],
+  ['red', 'Redline (rev limiter)', 'rpm', 6000, 100, 2000, 9500, 0], // Magnus thinks the limiter is at 6000
   ['top', 'Tach full scale', 'rpm', 7000, 500, 3000, 10000, 0],
   ['oilIdle', 'Low oil pressure', 'psi', 10, 1, 0, 80, 0],
   ['oilRun', 'Low oil pressure at speed', 'psi', 30, 1, 0, 100, 0],
@@ -28,14 +29,16 @@ for (const [key, , , placeholder, , min, max] of FIELDS) {
   const v = stored[key];
   limits[key] = typeof v === 'number' && v >= min && v <= max ? v : placeholder;
 }
-order('shift');
+if (stored.shift && !stored.red) limits.red = Math.max(limits.red, limits.shift); // saved before there was a redline
+order();
 
-// Keep lights < shift < full scale, by moving the ones that were not touched
+// Keep lights < shift <= redline < full scale. The redline only moves when it
+// is changed itself, because it stands for the engine's rev limiter.
 function order(changed) {
-  if (changed === 'top') limits.shift = Math.min(limits.shift, limits.top - 500);
   if (changed === 'lights') limits.shift = Math.max(limits.shift, limits.lights + 200);
+  limits.shift = Math.min(limits.shift, limits.red);
   limits.lights = Math.min(limits.lights, limits.shift - 200);
-  limits.top = Math.max(limits.top, Math.ceil((limits.shift + 500) / 500) * 500);
+  limits.top = Math.max(limits.top, Math.ceil((limits.red + 500) / 500) * 500);
 }
 
 export function save() {
