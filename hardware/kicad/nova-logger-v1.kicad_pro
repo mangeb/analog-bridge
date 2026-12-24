@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "filename": "nova-logger-v1.kicad_pro",
+    "version": 1
+  },
+  "schematic": {
+    "legacy_lib_dir": "",
+    "legacy_lib_list": []
+  },
+  "sheets": [
+    [
+      "284df2bb-39c4-4344-80d8-39fec7ef0d3f",
+      ""
+    ]
+  ],
+  "text_variables": {}
+}
