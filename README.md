@@ -30,7 +30,7 @@ Evolved from the **CarDuino** project (2020-2021). Bridges analog engine sensors
 | Target | Status | Notes |
 |--------|--------|-------|
 | Arduino (Uno/Mega) | Active — running in car | Original CarDuino platform |
-| ESP32 | Planned | WiFi/BLE, faster ADC, dual core |
+| ESP32-S3 | 2.1.0, emulator only | WiFi dashboard. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
 
 ## Log Format
 
@@ -45,7 +45,7 @@ time,lat,lon,speed,alt,dir,sats,accx,accy,accz,rotx,roty,rotz,magx,magy,magz,imu
 analog-bridge/
 ├── firmware/
 │   ├── arduino/          # Arduino target (current)
-│   ├── esp32/            # ESP32 target (planned)
+│   ├── esp32/            # ESP32-S3 target (V2)
 │   └── shared/           # Common code between targets
 ├── hardware/
 │   ├── wiring/           # Wiring diagrams, pinouts
@@ -80,6 +80,15 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - New last column `isp2Stale` is 1 when the gauge chain has gone quiet, and AFR is logged as 0.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
+
+### ESP32-S3 firmware 2.1.0
+
+For the V2 wiring. Same log columns, gauge order and GPS fallback as the Mega. Connect to the `AnalogBridge-XXXX` WiFi network and open http://192.168.4.1/. The password is `WIFI_AP_PASSWORD` in `config.h`.
+
+- 2.0.0 could not record or start WiFi: log paths lacked the leading slash, and the password was one character too short.
+- Ignition sense on GPIO6 closes the log when the key goes off. If power returns before the ESP32 dies, it carries on in a new file.
+- The dashboard's buttons work, and readings go blank when data stops. Demo data needs `?demo`.
+- Built with Arduino core 2.0.17, not with PlatformIO. In an emulator, every row matched the 2020 recording, also with lost bytes. WiFi, the SD card, the motion sensor and the ignition voltage were simulated, so none of those has been proven. Check on the bench that C1 holds power long enough for a real card to finish closing.
 
 ### Changed in firmware 1.3.2
 
