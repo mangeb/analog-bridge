@@ -57,7 +57,7 @@
  *
  *  Repository: github.com/mangeb/analog-bridge
  */
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.3.1"
 
 #include <SPI.h>
 #include <SD.h>
@@ -263,6 +263,7 @@ private:
 
 #if defined(__AVR_ATmega2560__) || defined(__AVR_ATmega1280__)
   const int SD_CS_PIN = 53;
+  const int SD_CS_PIN_ALT = 10;   // the CarDuino sketches used pin 10 on every board
 #else
   const int SD_CS_PIN = 10;
 #endif
@@ -637,26 +638,54 @@ static void sendUBX(const byte *cmd, size_t len) {
   }
 }
 
+// True once "$G" (the start of an NMEA sentence) arrives at the current baud
+static bool gpsHeard(unsigned long timeoutMs) {
+  bool dollar = false;
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    while (gpsRx.available()) {
+      char c = gpsRx.read();
+      if (dollar && c == 'G') return true;
+      dollar = (c == '$');
+    }
+  }
+  return false;
+}
+
 // Configure GPS: switch to 115200 baud, then set 5Hz update rate.
 // Called automatically at boot. Also callable via 'g' serial command
 // to reconfigure after the GPS module is power-cycled without rebooting.
 // Sequence: send baud-switch at 9600 → reopen serial at 115200 → send rate.
+// If the module never answers at 115200 (its RX wire is missing, so it can't
+// hear us), go back to its default 9600 baud and use the 1 Hz it sends there.
 static void configureGPS() {
-  // Step 1: switch module from 9600 → 115200
+  for (uint8_t attempt = 0; attempt < 2; attempt++) {
+    // Step 1: switch module from 9600 → 115200
+    gpsPort.begin(9600);
+    delay(50);
+    sendUBX(UBX_CFG_PRT_115200, sizeof(UBX_CFG_PRT_115200));
+    delay(50);
+
+    // Step 2: reopen our serial port at the new baud rate
+    gpsPort.begin(115200);
+    delay(50);
+
+    // Step 3: set 5Hz update rate (needs 115200 bandwidth)
+    sendUBX(UBX_CFG_RATE_5HZ, sizeof(UBX_CFG_RATE_5HZ));
+    delay(50);
+
+    if (gpsHeard(1500)) {
+      DEBUG_PORT.println(F("INF: GPS OK, 115200 baud, 5Hz requested"));
+      return;
+    }
+  }
+
   gpsPort.begin(9600);
-  delay(50);
-  sendUBX(UBX_CFG_PRT_115200, sizeof(UBX_CFG_PRT_115200));
-  delay(50);
-
-  // Step 2: reopen our serial port at the new baud rate
-  gpsPort.begin(115200);
-  delay(50);
-
-  // Step 3: set 5Hz update rate (needs 115200 bandwidth)
-  sendUBX(UBX_CFG_RATE_5HZ, sizeof(UBX_CFG_RATE_5HZ));
-  delay(50);
-
-  DEBUG_PORT.println(F("INF: GPS configured — 115200 baud, 5Hz"));
+  if (gpsHeard(2500)) {
+    DEBUG_PORT.println(F("WRN: GPS ignores commands, using 9600 baud (check wire D18 to GPS RX)"));
+  } else {
+    DEBUG_PORT.println(F("ERR: No GPS data (check wire GPS TX to D19)"));
+  }
 }
 
 //----------------------------------------------------------------
@@ -1067,12 +1096,29 @@ static void readISP2() {
 //----------------------------------------------------------------
 static void setupSDCard() {
   pinMode(SD_CS_PIN, OUTPUT);
+#ifdef SERIAL_PUMP
+  // Keep the card deselected whichever of the two pins it is wired to
+  digitalWrite(SD_CS_PIN, HIGH);
+  pinMode(SD_CS_PIN_ALT, OUTPUT);
+  digitalWrite(SD_CS_PIN_ALT, HIGH);
+#endif
 }
 
 static unsigned long lastFlush = 0;
 
+static bool beginSD() {
+  if (SD.begin(SD_CS_PIN)) return true;
+#ifdef SERIAL_PUMP
+  if (SD.begin(SD_CS_PIN_ALT)) {
+    DEBUG_PORT.println(F("INF: SD card found on CS pin 10"));
+    return true;
+  }
+#endif
+  return false;
+}
+
 static void openLogFile() {
-  if (!SD.begin(SD_CS_PIN)) {
+  if (!beginSD()) {
     DEBUG_PORT.println(F("ERR: SD card failed or not present"));
     return;
   }
@@ -1579,10 +1625,10 @@ void setup() {
 
   // GPS auto-configure: 9600 → 115200 baud, then 5Hz update rate.
   // u-blox resets to 9600 on every power cycle, so we always reconfigure.
+  startSerialPump();
   configureGPS();
 
   isp2Serial.begin(19200);
-  startSerialPump();
   DEBUG_PORT.println(F("INF: ISP2 @ 19200"));
 
   setupSDCard();

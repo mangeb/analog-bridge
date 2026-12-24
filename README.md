@@ -59,6 +59,8 @@ analog-bridge/
 └── logs/                 # Raw log files from sessions
 ```
 
+See [docs/upload.md](docs/upload.md) before loading the firmware onto the car's Mega.
+
 ## Known Issues
 
 - VSS scale is unverified: in the 2020 recording that input only read zero, half or full scale. Set its frequency range in LM Programmer to match `SSI4_VSS_FREQ_MAX`
@@ -78,6 +80,13 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - New last column `isp2Stale` is 1 when the gauge chain has gone quiet, and AFR is logged as 0.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
+
+### Changed in firmware 1.3.1
+
+Makes it easier to load onto a box wired for the old CarDuino sketches. Simulator only.
+
+- SD card: tries CS on pin 53, then on pin 10, which is what the CarDuino sketches used
+- GPS: if the module does not answer at 115200 baud (no wire from D18 to its RX pin), falls back to 9600 baud instead of logging no position
 
 ### Changed in firmware 1.3.0
 
