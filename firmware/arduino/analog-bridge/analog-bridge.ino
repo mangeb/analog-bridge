@@ -9,10 +9,10 @@
  *    - u-blox GPS module on Serial1 (9600 default, configurable to 115200/5Hz)
  *    - MPU9250 9-axis IMU on I2C (accelerometer, gyroscope, magnetometer, temp)
  *    - Innovate Motorsports ISP2 daisy-chain on Serial2 (19200 baud):
- *        SSI-4 #1: coolant temp, oil pressure
- *        LC-1  #1: wideband AFR bank 1
- *        LC-1  #2: wideband AFR bank 2
- *        SSI-4 #2: MAP, VSS (vehicle speed from reluctor)
+ *        MTX-D oil gauge:   oil pressure, temperature
+ *        LC-2 and DLG-1:    wideband AFR x2
+ *        MTX-D boost gauge: RPM, manifold vacuum
+ *        SSI-4 Plus:        VSS on input 1, inputs 2-4 unused (optional)
  *    - SD card on SPI (CS pin 53 Mega / 10 Uno)
  *    - Momentary button (pin 2) to start/stop recording
  *    - LED indicator (pin 3) — solid after GPS fix, blinks while recording
@@ -50,14 +50,14 @@
  *    Change AXIS_FWD_IDX/SIGN, AXIS_RIGHT_IDX/SIGN, AXIS_DOWN_IDX/SIGN
  *    when the sensor board is mounted at a different orientation.
  *
- *  CSV output (26 columns):
+ *  CSV output (27 columns):
  *    time, lat, lon, speed, alt, dir, sats,
  *    accx/y/z, rotx/y/z, magx/y/z, imuTemp,
- *    afr, afr1, vss, map, oilp, coolant, gpsStale, keyframe, isp2Stale
+ *    afr, afr1, vss, map, oilp, coolant, gpsStale, keyframe, isp2Stale, rpm
  *
  *  Repository: github.com/mangeb/analog-bridge
  */
-#define FW_VERSION "1.2.1"
+#define FW_VERSION "1.3.0"
 
 #include <SPI.h>
 #include <SD.h>
@@ -496,7 +496,7 @@ struct SensorData {
   float imuTemp;
   // ISP2 / Engine
   float afr, afr1;
-  float vss, map, oilp, coolant;  // vss = vehicle speed (MPH) from VSS reluctor
+  float rpm, vss, map, oilp, coolant;  // vss = vehicle speed (MPH) from VSS reluctor
 };
 static SensorData data = {};
 
@@ -546,8 +546,9 @@ static unsigned long isp2LastByte = 0;     // timestamp of last byte received
 // dropped, because channels are identified only by position: one missing
 // gauge would otherwise shift every later value into the wrong column.
 // Change these if a device is added to or removed from the chain.
-#define ISP2_EXPECT_AUX  4
 #define ISP2_EXPECT_LC1  2
+#define ISP2_AUX_GAUGES  4    // the two MTX-D gauges only
+#define ISP2_AUX_ALL     8    // plus the SSI-4 Plus
 
 static unsigned long isp2LastGood  = 0;    // millis() of last accepted packet
 static unsigned long isp2GoodCount = 0;
@@ -555,14 +556,15 @@ static unsigned int  isp2BadFrames = 0;    // damaged in transit
 static unsigned int  isp2BadLayout = 0;    // intact, but not the expected devices
 static uint16_t      isp2RawAux[8] = {};   // last raw 10-bit values, for 'i'
 
-// Aux channel voltage-to-unit conversions (tune for your sensors)
-// TODO: Replace with actual thermistor curve (Steinhart-Hart or lookup table)
-#define AUX_COOLANT_F(v)   ((v) * 100.0)
-// Ashcroft G2 sender: label says 0-150 psig = 0.5-4.5 V on a 5 V supply.
-// If another sender is fitted, change 37.5 to (full-scale psi / 4).
-#define AUX_OILP_PSI(v)    (((v) - 0.5) * 37.5)
-// TODO: Verify MAP sensor model — assumes 1-bar (0-5V = -14.7 to +14.7)
-#define AUX_MAP_INHG(v)    ((v) * 5.858 - 14.696)
+// Raw 10-bit value to units. Each scale was fitted to the raw values and the
+// displayed values in the 2020-10-11 LogWorks recording from the car.
+// The oil and temperature scales match the ranges Innovate lists for the
+// MTX-D oil gauge (0-145 psi, 120-280 F).
+#define AUX_OILP_PSI(raw)   ((raw) * (145.0 / 1023.0))
+#define AUX_COOLANT_F(raw)  (120.0 + (raw) * (160.0 / 1023.0))
+#define AUX_RPM(raw)        ((raw) * 10.0)
+// Negative = vacuum. Fitted between -20 and 0 inHg only.
+#define AUX_MAP_INHG(raw)   ((raw) * 0.11637 - 30.0)
 
 // VSS (Vehicle Speed Sensor) calibration
 // Derived from: 235/70R15 tire, 3.73 final drive, 17-tooth reluctor
@@ -570,11 +572,13 @@ static uint16_t      isp2RawAux[8] = {};   // last raw 10-bit values, for 'i'
 //   Driveshaft revs/h @ 100 mph: 269,153
 //   VSS frequency @ 100 mph: 269,153 × 17 / 3600 = 1271 Hz
 //   Conversion factor: 12.71 Hz per MPH
-// SSI-4 frequency mode: 0-5V maps linearly to 0..SSI4_VSS_FREQ_MAX Hz
+// SSI-4 frequency mode: 0-1023 maps linearly to 0..SSI4_VSS_FREQ_MAX Hz
+// UNVERIFIED: in the 2020-10-11 recording this input only ever read zero, half
+// or full scale, so its range in LM Programmer was set far too low then.
 // Adjust SSI4_VSS_FREQ_MAX to match your LM Programmer frequency range setting
 #define SSI4_VSS_FREQ_MAX  1500.0   // Hz — SSI-4 configured max (adjust to match)
 #define VSS_HZ_PER_MPH     12.71    // Hz per MPH for this drivetrain
-#define AUX_VSS_MPH(v)     (((v) / 5.0 * SSI4_VSS_FREQ_MAX) / VSS_HZ_PER_MPH)
+#define AUX_VSS_MPH(raw)   (((raw) / 1023.0 * SSI4_VSS_FREQ_MAX) / VSS_HZ_PER_MPH)
 
 //----------------------------------------------------------------
 // Configuration constants
@@ -895,14 +899,13 @@ static void readMPU9250() {
 // LC-1 sub-packets are 2 words: header + lambda.
 // Aux sub-packets are 1 word: 10-bit sensor value.
 // Channel order follows the physical ISP2 daisy-chain:
-//   SSI-4#1: aux0=coolant, aux1=oilp
-//   LC-1#1:  AFR bank 1
-//   LC-1#2:  AFR bank 2
-//   SSI-4#2: aux2=MAP, aux3=VSS (vehicle speed, frequency mode)
+//   MTX-D oil gauge:   aux0=oil pressure, aux1=temperature
+//   LC-2, DLG-1:       AFR, AFR1
+//   MTX-D boost gauge: aux2=RPM, aux3=MAP
+//   SSI-4 Plus:        aux4=VSS, aux5-7 unused
 static void processISP2Data() {
   uint8_t auxIdx = 0;
   uint8_t lc1Idx = 0;
-  float auxV[8];
   float afrVal[4];
 
   int w = 0;
@@ -938,7 +941,6 @@ static void processISP2Data() {
       // Aux sensor word: 10-bit value in bits 9-0
       int raw = ((hi & 0x07) << 7) | (lo & 0x7F);
       if (auxIdx < 8) {
-        auxV[auxIdx] = (float)raw / 1023.0 * 5.0;
         isp2RawAux[auxIdx] = raw;
       }
       auxIdx++;
@@ -949,7 +951,8 @@ static void processISP2Data() {
   isp2AuxCount = auxIdx;
   isp2Lc1Count = lc1Idx;
 
-  if (auxIdx != ISP2_EXPECT_AUX || lc1Idx != ISP2_EXPECT_LC1) {
+  if ((auxIdx != ISP2_AUX_GAUGES && auxIdx != ISP2_AUX_ALL) ||
+      lc1Idx != ISP2_EXPECT_LC1) {
     isp2BadLayout++;
     return;
   }
@@ -957,10 +960,11 @@ static void processISP2Data() {
   isp2GoodCount++;
 
   // Map aux channels to SensorData (daisy-chain order)
-  if (auxIdx >= 1) data.coolant = AUX_COOLANT_F(auxV[0]);
-  if (auxIdx >= 2) data.oilp    = AUX_OILP_PSI(auxV[1]);
-  if (auxIdx >= 3) data.map     = AUX_MAP_INHG(auxV[2]);
-  if (auxIdx >= 4) data.vss     = AUX_VSS_MPH(auxV[3]);
+  data.oilp    = AUX_OILP_PSI(isp2RawAux[0]);
+  data.coolant = AUX_COOLANT_F(isp2RawAux[1]);
+  data.rpm     = AUX_RPM(isp2RawAux[2]);
+  data.map     = AUX_MAP_INHG(isp2RawAux[3]);
+  data.vss     = (auxIdx == ISP2_AUX_ALL) ? AUX_VSS_MPH(isp2RawAux[4]) : 0.0;
 
   // Map LC-1 devices to AFR
   if (lc1Idx >= 1) data.afr  = afrVal[0];
@@ -972,6 +976,7 @@ static void processISP2Data() {
   DEBUG_PORT.print(auxIdx); DEBUG_PORT.print(F("xAUX | "));
   DEBUG_PORT.print(F("AFR=")); DEBUG_PORT.print(data.afr, 1);
   DEBUG_PORT.print(F(" AFR1=")); DEBUG_PORT.print(data.afr1, 1);
+  DEBUG_PORT.print(F(" RPM=")); DEBUG_PORT.print(data.rpm, 0);
   DEBUG_PORT.print(F(" VSS=")); DEBUG_PORT.print(data.vss, 1);
   DEBUG_PORT.print(F("mph MAP=")); DEBUG_PORT.print(data.map, 1);
   DEBUG_PORT.print(F(" OIL=")); DEBUG_PORT.print(data.oilp, 0);
@@ -1091,8 +1096,8 @@ static void openLogFile() {
     strncpy(logFilename, fname, sizeof(logFilename) - 1);
     logFilename[sizeof(logFilename) - 1] = '\0';
     logFile.println(datebuf);
-    logFile.println(F("time,lat,lon,speed,alt,dir,sats,accx,accy,accz,rotx,roty,rotz,magx,magy,magz,imuTemp,afr,afr1,vss,map,oilp,coolant,gpsStale,keyframe,isp2Stale"));
-    logFile.println(F("(s),(deg),(deg),(mph),(ft),(deg),(#),(g),(g),(g),(dps),(dps),(dps),(uT),(uT),(uT),(C),(afr),(afr),(mph),(inHgVac),(psig),(F),(flag),(#),(flag)"));
+    logFile.println(F("time,lat,lon,speed,alt,dir,sats,accx,accy,accz,rotx,roty,rotz,magx,magy,magz,imuTemp,afr,afr1,vss,map,oilp,coolant,gpsStale,keyframe,isp2Stale,rpm"));
+    logFile.println(F("(s),(deg),(deg),(mph),(ft),(deg),(#),(g),(g),(g),(dps),(dps),(dps),(uT),(uT),(uT),(C),(afr),(afr),(mph),(inHgVac),(psig),(F),(flag),(#),(flag),(rpm)"));
     logFile.flush();
     lastFlush = millis();
   }
@@ -1138,7 +1143,9 @@ static void printRow(Print &out, float now) {
     out.print(0);
   }
   out.print(',');
-  out.println(isp2Stale() ? 1 : 0);
+  out.print(isp2Stale() ? 1 : 0);
+  out.print(',');
+  out.println(data.rpm, 0);
 }
 
 // Compact human-readable live debug output, rate-limited to 2Hz.
@@ -1171,7 +1178,10 @@ static void printLiveDebug(float now) {
   dtostrf(data.afr1, 4, 1, buf);
   DEBUG_PORT.print(buf);
 
-  // VSS and MAP
+  // RPM, VSS and MAP
+  DEBUG_PORT.print(F("  RPM"));
+  dtostrf(data.rpm, 5, 0, buf);
+  DEBUG_PORT.print(buf);
   DEBUG_PORT.print(F("  "));
   dtostrf(data.vss, 5, 1, buf);
   DEBUG_PORT.print(buf);
@@ -1369,6 +1379,7 @@ static void handleSerial() {
         DEBUG_PORT.print(F("ENG: AFR="));
         DEBUG_PORT.print(data.afr, 1); DEBUG_PORT.print('/');
         DEBUG_PORT.print(data.afr1, 1);
+        DEBUG_PORT.print(F("  RPM=")); DEBUG_PORT.print(data.rpm, 0);
         DEBUG_PORT.print(F("  VSS=")); DEBUG_PORT.print(data.vss, 1); DEBUG_PORT.print(F("mph"));
         DEBUG_PORT.print(F("  MAP=")); DEBUG_PORT.print(data.map, 1);
         DEBUG_PORT.print(F("  OIL=")); DEBUG_PORT.print(data.oilp, 0);
@@ -1419,7 +1430,8 @@ static void handleSerial() {
 #endif
         DEBUG_PORT.print(F("AFR: ")); DEBUG_PORT.print(data.afr, 1);
         DEBUG_PORT.print(F(" AFR1: ")); DEBUG_PORT.println(data.afr1, 1);
-        DEBUG_PORT.print(F("VSS: ")); DEBUG_PORT.print(data.vss, 1); DEBUG_PORT.print(F("mph"));
+        DEBUG_PORT.print(F("RPM: ")); DEBUG_PORT.print(data.rpm, 0);
+        DEBUG_PORT.print(F(" VSS: ")); DEBUG_PORT.print(data.vss, 1); DEBUG_PORT.print(F("mph"));
         DEBUG_PORT.print(F(" MAP: ")); DEBUG_PORT.print(data.map, 1);
         DEBUG_PORT.print(F(" OIL: ")); DEBUG_PORT.print(data.oilp, 0);
         DEBUG_PORT.print(F(" CLT: ")); DEBUG_PORT.println(data.coolant, 0);

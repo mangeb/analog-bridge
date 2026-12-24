@@ -176,6 +176,6 @@
 
 ## Notes
 - Dual wideband O2 (Innovate LMA-2) for per-bank AFR monitoring
-- SSI-4 Plus for RPM, MAP, oil pressure, coolant temp
+- MTX-D 3851 for RPM and vacuum, MTX-D 3913 for oil pressure and temperature, SSI-4 Plus input 1 for VSS (as of the 2020-10-11 recording)
 - Machine work (2010): block measurement, crank polishing, plateau honing
 - Original Edelbrock top end kit (#2095) installed 2008; cam upgraded to Rollin' Thunder (#2261) in 2014

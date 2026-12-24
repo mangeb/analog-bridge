@@ -17,11 +17,10 @@ Evolved from the **CarDuino** project (2020-2021). Bridges analog engine sensors
 
 | Channel | Sensor/Source | Protocol | Notes |
 |---------|--------------|----------|-------|
-| AFR (x2) | Innovate LMA-2 wideband O2 | ISP2 (19200 baud) | Dual wideband lambda |
-| RPM | Innovate SSI-4 Plus | ISP2 | Via tach signal |
-| MAP | Innovate SSI-4 Plus | ISP2 | Manifold vacuum (inHg) |
-| Oil Pressure | Innovate SSI-4 Plus | ISP2 | (psig) |
-| Coolant Temp | Innovate SSI-4 Plus | ISP2 | (°F) |
+| AFR (x2) | Innovate LC-2, then DLG-1 | ISP2 (19200 baud) | Wideband lambda |
+| Oil pressure, temperature | Innovate MTX-D 3913 | ISP2 | psi, °F. LogWorks labels the temperature "coolant" |
+| RPM, manifold vacuum | Innovate MTX-D 3851 | ISP2 | rpm, inHg |
+| Vehicle speed | Innovate SSI-4 Plus, input 1 | ISP2 | Reluctor. Inputs 2-4 unused |
 | GPS | u-blox (NEO-series) | NMEA via serial | Lat, lon, speed, altitude, heading |
 | Accelerometer | MPU-9250 | I2C | 3-axis (g) |
 | Gyroscope | MPU-9250 | I2C | 3-axis (deg/s) |
@@ -37,8 +36,7 @@ Evolved from the **CarDuino** project (2020-2021). Bridges analog engine sensors
 
 CSV at ~12Hz with columns:
 ```
-time,lat,lon,speed,alt,dir,accx,accy,accz,rotx,roty,rotz,afr,afr1,rpm,map,oilp,coolant
-(s),(deg),(deg),(mph),(ft),(deg),(g),(g),(g),(deg/s),(deg/s),(deg/s),(afr),(afr),(rpm),(inHgVac),(psig),(f)
+time,lat,lon,speed,alt,dir,sats,accx,accy,accz,rotx,roty,rotz,magx,magy,magz,imuTemp,afr,afr1,vss,map,oilp,coolant,gpsStale,keyframe,isp2Stale,rpm
 ```
 
 ## Folder Structure
@@ -63,7 +61,8 @@ analog-bridge/
 
 ## Known Issues
 
-- Aux sensor voltage→unit conversions are placeholders — coolant and RPM need real calibration curves for your specific sensors
+- VSS scale is unverified: in the 2020 recording that input only read zero, half or full scale. Set its frequency range in LM Programmer to match `SSI4_VSS_FREQ_MAX`
+- CarDuino logs (`CLOG1.CSV`, `CLOG2.CSV`) hold random placeholder numbers for AFR, RPM, vacuum, oil and coolant. Only their GPS and motion data is real
 - GPS date filename uses hardcoded timezone offset (-7)
 - The firmware does not fit an Uno: built with the real SD and IMU libraries it is about 6 KB over the 32 KB limit, before AltSoftSerial. Use a Mega.
 - AltSoftSerial on Uno claims pin 10 (PWM) which is also SD CS — may conflict; Mega uses Serial2 and avoids this
@@ -80,9 +79,15 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
 
-### Changed in firmware 1.2.1
+### Changed in firmware 1.3.0
 
-- Oil pressure now uses the 0-150 psi range printed on the Ashcroft sender. It assumed 0-100 psi, so logs read a third low. This assumes that sender is the one on the oil channel.
+Channel order and scales now come from the 2020-10-11 LogWorks recording, by matching its raw values to its displayed values. The recording is in Dropbox, not in this repo.
+
+- Order was wrong. It is oil pressure, temperature, AFR, AFR, RPM, vacuum, then the SSI-4 Plus. Earlier versions swapped oil and temperature, and logged RPM as vacuum and vacuum as speed.
+- RPM is logged, as a new last column.
+- 1.2.0 and 1.2.1 rejected every packet when the SSI-4 Plus was in the chain, because they expected four analog channels instead of eight. Both layouts are now accepted.
+- The oil scale is the MTX-D gauge's 0-145 psi. The 0-150 psi sender scale from 1.2.1 is gone.
+- Tested in an ATmega2560 simulator with packets built from that recording, not on hardware. The ESP32 copy got the same order but was not compiled.
 
 ### Fixed (from CarDuino)
 - ~~`readISP2()` random data~~ → real ISP2 parser with header sync, LC-1 AFR, and aux channel decoding

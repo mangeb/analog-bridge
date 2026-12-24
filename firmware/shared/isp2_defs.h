@@ -2,13 +2,14 @@
  *  Analog Bridge — ISP2 Protocol Definitions
  *
  *  Innovate Motorsports ISP2 serial protocol constants and
- *  voltage-to-unit conversion macros. Platform-agnostic.
+ *  raw-to-unit conversion macros. Platform-agnostic.
  *
  *  Daisy-chain order (as wired on the 1969 Nova):
- *    SSI-4 #1: ch0=coolant, ch1=oilp
- *    LC-1  #1: wideband AFR bank 1
- *    LC-1  #2: wideband AFR bank 2
- *    SSI-4 #2: ch2=MAP, ch3=VSS
+ *  (order and scales taken from the 2020-10-11 LogWorks recording):
+ *    MTX-D oil gauge:   aux0=oil pressure, aux1=temperature
+ *    LC-2, DLG-1:       wideband AFR x2
+ *    MTX-D boost gauge: aux2=RPM, aux3=MAP
+ *    SSI-4 Plus:        aux4=VSS, aux5-7 unused
  */
 #ifndef AB_ISP2_DEFS_H
 #define AB_ISP2_DEFS_H
@@ -24,29 +25,24 @@
 #define ISP2_TIMEOUT_MS    200    // Resync if payload stalls this long
 
 //----------------------------------------------------------------
-// Aux channel voltage-to-unit conversions
-// Tune for your specific sensors
+// Aux channel conversions, from the raw 10-bit value
 //----------------------------------------------------------------
 
-// Coolant temp: placeholder linear (TODO: Steinhart-Hart for thermistor)
-#define AUX_COOLANT_F(v)   ((v) * 100.0f)
-
-// Oil pressure: Ashcroft G2 sender, label says 0-150 psig = 0.5-4.5 V
-// Another sender: change 37.5 to (full-scale psi / 4)
-#define AUX_OILP_PSI(v)    (((v) - 0.5f) * 37.5f)
-
-// MAP: 1-bar sensor (0-5V = -14.7 to +14.7 inHg)
-#define AUX_MAP_INHG(v)    ((v) * 5.858f - 14.696f)
+#define AUX_OILP_PSI(raw)   ((raw) * (145.0f / 1023.0f))
+#define AUX_COOLANT_F(raw)  (120.0f + (raw) * (160.0f / 1023.0f))
+#define AUX_RPM(raw)        ((raw) * 10.0f)
+// Negative = vacuum. Fitted between -20 and 0 inHg only.
+#define AUX_MAP_INHG(raw)   ((raw) * 0.11637f - 30.0f)
 
 //----------------------------------------------------------------
 // VSS (Vehicle Speed Sensor) calibration
 // Derived from: 235/70R15 tire, 3.73 final drive, 17-tooth reluctor
 //   Wheel circumference: 2.23 m (710 mm dia)
 //   VSS @ 100 mph: 1271 Hz → 12.71 Hz per MPH
-// SSI-4 frequency mode: 0-5V maps linearly to 0..SSI4_VSS_FREQ_MAX Hz
+// SSI-4 frequency mode: 0-1023 maps linearly to 0..SSI4_VSS_FREQ_MAX Hz (unverified)
 //----------------------------------------------------------------
 #define SSI4_VSS_FREQ_MAX  1500.0f  // Hz — SSI-4 configured max
 #define VSS_HZ_PER_MPH     12.71f   // Hz per MPH for this drivetrain
-#define AUX_VSS_MPH(v)     (((v) / 5.0f * SSI4_VSS_FREQ_MAX) / VSS_HZ_PER_MPH)
+#define AUX_VSS_MPH(raw)   (((raw) / 1023.0f * SSI4_VSS_FREQ_MAX) / VSS_HZ_PER_MPH)
 
 #endif // AB_ISP2_DEFS_H

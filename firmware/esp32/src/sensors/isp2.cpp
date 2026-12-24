@@ -36,7 +36,7 @@ static uint8_t   isp2Lc1Count   = 0;
 static void processISP2Data(SensorData &data) {
   uint8_t auxIdx = 0;
   uint8_t lc1Idx = 0;
-  float auxV[8];
+  int auxRaw[8];
   float afrVal[4];
 
   int w = 0;
@@ -69,7 +69,7 @@ static void processISP2Data(SensorData &data) {
       // Aux sensor word: 10-bit value
       int raw = ((hi & 0x07) << 7) | (lo & 0x7F);
       if (auxIdx < 8) {
-        auxV[auxIdx] = (float)raw / 1023.0f * 5.0f;
+        auxRaw[auxIdx] = raw;
       }
       auxIdx++;
     }
@@ -80,10 +80,11 @@ static void processISP2Data(SensorData &data) {
   isp2Lc1Count = lc1Idx;
 
   // Map aux channels (daisy-chain order)
-  if (auxIdx >= 1) data.coolant = AUX_COOLANT_F(auxV[0]);
-  if (auxIdx >= 2) data.oilp    = AUX_OILP_PSI(auxV[1]);
-  if (auxIdx >= 3) data.map     = AUX_MAP_INHG(auxV[2]);
-  if (auxIdx >= 4) data.vss     = AUX_VSS_MPH(auxV[3]);
+  if (auxIdx >= 1) data.oilp    = AUX_OILP_PSI(auxRaw[0]);
+  if (auxIdx >= 2) data.coolant = AUX_COOLANT_F(auxRaw[1]);
+  if (auxIdx >= 3) data.rpm     = AUX_RPM(auxRaw[2]);
+  if (auxIdx >= 4) data.map     = AUX_MAP_INHG(auxRaw[3]);
+  if (auxIdx >= 5) data.vss     = AUX_VSS_MPH(auxRaw[4]);
 
   // Map LC-1 devices to AFR
   if (lc1Idx >= 1) data.afr  = afrVal[0];

@@ -1,7 +1,7 @@
 # Tasks
 
 ## Active
-- [ ] **Calibrate ISP2 aux conversions** - Replace placeholder voltage-to-unit macros (AUX_COOLANT_F, AUX_OILP_PSI, AUX_MAP_INHG) with actual sensor calibration curves. VSS done.
+- [ ] **Confirm the ISP2 chain on the car** - Order and scales now come from the 2020-10-11 recording. Compare one engine-running log with the gauges
 - [ ] **Build log analysis tool** - Python script in tools/analysis/ to load CSV logs and generate AFR vs RPM/MAP scatter plots for tuning
 - [ ] **ESP32 port** - Set up PlatformIO project in firmware/esp32/ with shared code structure, targeting ESP32 as primary platform
 - [ ] **Fuel pressure test** - Verify 6-7 PSI steady under WOT load
