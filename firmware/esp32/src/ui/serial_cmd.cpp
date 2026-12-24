@@ -22,6 +22,9 @@ static CmdStartCallback    cbStart    = nullptr;
 static CmdStopCallback     cbStop     = nullptr;
 static CmdKeyframeCallback cbKeyframe = nullptr;
 
+// Commands from the dashboard wait here for the command task
+static QueueHandle_t webCmds = nullptr;
+
 static bool liveDebug = LIVE_DEBUG_DEFAULT;
 static unsigned long lastLiveDebug = 0;
 
@@ -69,13 +72,13 @@ static void printLiveDebug(const SensorData &data, float now, bool isRecording) 
   if (millis() - lastLiveDebug < 500) return;
   lastLiveDebug = millis();
 
-  Serial.printf("%.1fs %s  %5.1fmph %dsat%s  AFR %4.1f/%4.1f  %5.1fmph %5.1f\"Hg  OIL%3.0f CLT%4.0f  G %5.2f\n",
+  Serial.printf("%.1fs %s  %5.1fmph %dsat%s  AFR %4.1f/%4.1f  %4.0frpm %5.1fmph %5.1f\"Hg  OIL%3.0f %4.0fF%s  G %5.2f\n",
     now,
     isRecording ? "[REC]" : "     ",
     data.speed, data.satellites, data.gpsStale ? "!" : " ",
     data.afr, data.afr1,
-    data.vss, data.map,
-    data.oilp, data.coolant,
+    data.rpm, data.vss, data.map,
+    data.oilp, data.coolant, data.isp2Stale ? "!" : " ",
     data.accy);
 }
 
@@ -89,6 +92,11 @@ void serialCmdInit(CmdStartCallback onStart,
   cbStart    = onStart;
   cbStop     = onStop;
   cbKeyframe = onKeyframe;
+  webCmds    = xQueueCreate(8, sizeof(char));
+}
+
+void serialCmdFromWeb(char c) {
+  if (webCmds) xQueueSend(webCmds, &c, 0);
 }
 
 void serialCmdPrintStatus(const SensorData &data, bool isRecording) {
@@ -100,19 +108,33 @@ void serialCmdPrintStatus(const SensorData &data, bool isRecording) {
   } else {
     Serial.println("Recording: NO");
   }
-  Serial.printf("GPS:       %s  sats=%d  115200/5Hz\n",
-    data.gpsStale ? "STALE" : "OK", data.satellites);
+  Serial.printf("GPS:       %s  sats=%d  %s\n",
+    data.gpsStale ? "STALE" : "OK", data.satellites,
+    gpsIsFast() ? "115200/5Hz" : "9600/1Hz");
   Serial.printf("IMU:       %s  cal=%s\n",
     imuIsReady() ? "OK" : "FAIL",
     imuGetCalibration().magic == CAL_MAGIC ? "YES" : "NO");
-  Serial.printf("ISP2:      %d LC1, %d aux\n",
-    isp2GetLc1Count(), isp2GetAuxCount());
+  const Isp2Parser &isp2 = isp2GetParser();
+  Serial.printf("ISP2:      %s  %d LC1, %d aux, good/damaged/unexpected %lu/%lu/%lu\n",
+    data.isp2Stale ? "STALE" : "OK", isp2.lc1Count, isp2.auxCount,
+    (unsigned long)isp2.goodCount, (unsigned long)isp2.badFrames, (unsigned long)isp2.badLayout);
   Serial.printf("WiFi:      %s  %d clients  IP %s\n",
     WiFi.getMode() == WIFI_AP ? "AP" : "STA",
     WiFi.softAPgetStationNum(),
     WiFi.softAPIP().toString().c_str());
   Serial.printf("Debug:     %s\n", liveDebug ? "ON" : "OFF");
   Serial.printf("Free heap: %d bytes\n", ESP.getFreeHeap());
+}
+
+static void serialCmdPrintIsp2(const SensorData &data) {
+  const Isp2Parser &p = isp2GetParser();
+  Serial.printf("ISP2: %d LC1, %d aux%s\n", p.lc1Count, p.auxCount,
+    data.isp2Stale ? " [STALE]" : "");
+  Serial.printf("Packets: %lu good, %lu damaged, %lu with unexpected devices\n",
+    (unsigned long)p.goodCount, (unsigned long)p.badFrames, (unsigned long)p.badLayout);
+  Serial.print("Raw aux:");
+  for (int n = 0; n < 8 && n < p.auxCount; n++) Serial.printf(" %u", p.rawAux[n]);
+  Serial.println();
 }
 
 void serialCmdProcess(const SensorData &data, bool isRecording) {
@@ -122,8 +144,11 @@ void serialCmdProcess(const SensorData &data, bool isRecording) {
     printLiveDebug(data, now, isRecording);
   }
 
-  while (Serial.available() > 0) {
-    char c = Serial.read();
+  char c;
+  while (true) {
+    if (Serial.available() > 0) c = Serial.read();
+    else if (xQueueReceive(webCmds, &c, 0) != pdTRUE) break;
+
     switch (c) {
       case '?':
         Serial.println("--- Analog Bridge Commands ---");
@@ -176,22 +201,18 @@ void serialCmdProcess(const SensorData &data, bool isRecording) {
           data.rotx, data.roty, data.rotz, data.imuTemp);
         Serial.printf("MAG: %.1f,%.1f,%.1f uT\n",
           data.magx, data.magy, data.magz);
-        Serial.printf("ENG: AFR=%.1f/%.1f  VSS=%.1fmph  MAP=%.1f  OIL=%.0f  CLT=%.0f\n",
-          data.afr, data.afr1, data.vss, data.map, data.oilp, data.coolant);
+        Serial.printf("ENG: AFR=%.1f/%.1f  RPM=%.0f  VSS=%.1fmph  MAP=%.1f  OIL=%.0f  OILT=%.0f%s\n",
+          data.afr, data.afr1, data.rpm, data.vss, data.map, data.oilp, data.coolant,
+          data.isp2Stale ? " [STALE]" : "");
         break;
       case 'v':
         serialCmdPrintStatus(data, isRecording);
         break;
       case 'g':
-        gpsReconfigure();
+        gpsRequestReconfigure();
         break;
       case 'i':
-        Serial.printf("ISP2 state: %d\n", isp2GetState());
-        Serial.printf("LC1 devices: %d\n", isp2GetLc1Count());
-        Serial.printf("Aux channels: %d\n", isp2GetAuxCount());
-        Serial.printf("AFR: %.1f  AFR1: %.1f\n", data.afr, data.afr1);
-        Serial.printf("VSS: %.1fmph  MAP: %.1f  OIL: %.0f  CLT: %.0f\n",
-          data.vss, data.map, data.oilp, data.coolant);
+        serialCmdPrintIsp2(data);
         break;
       case 'c':
         if (isRecording) {

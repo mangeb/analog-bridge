@@ -7,26 +7,31 @@
 #ifndef AB_GPS_H
 #define AB_GPS_H
 
+#include <stddef.h>
 #include "sensor_data.h"
 
-// Initialize UART1 for GPS, send UBX config (9600→115200, 5Hz).
+// Open UART1. Call from setup().
 void gpsInit();
 
-// Read available NMEA sentences and update SensorData.
-// Non-blocking — parses whatever bytes are in the serial buffer.
-void gpsRead(SensorData &data);
+// Find the module's baud rate and ask for 5 Hz. Blocks for up to 6 s, so it
+// runs in the GPS task, not in setup().
+void gpsConfigure();
 
-// Reconfigure GPS (after u-blox power cycle without rebooting ESP32).
-void gpsReconfigure();
+// Ask the GPS task to run gpsConfigure() again. Safe from any task.
+void gpsRequestReconfigure();
+
+// Parse received bytes. Returns true if `data` got a new position.
+// Call from the GPS task only.
+bool gpsRead(SensorData &data);
+
+// True when running at 115200 baud and 5 Hz, false at 9600 and 1 Hz
+bool gpsIsFast();
 
 // Returns true after first valid fix
 bool gpsHasFix();
 
-// Get the filename base built from GPS time (DDHHMM format)
-const char* gpsGetFilenameBase();
-
-// Get formatted date string
-const char* gpsGetDateString();
+// Copy the log file base name (DDHHMM, or CLOG without a fix) and local date
+void gpsGetNames(char *filename, size_t filenameLen, char *date, size_t dateLen);
 
 // Get millis() of last valid fix
 unsigned long gpsGetLastFixTime();

@@ -18,7 +18,6 @@ static ButtonKeyframeCallback cbKeyframe = nullptr;
 // LED state
 static unsigned long lastBlink = 0;
 static bool ledState = LOW;
-static bool ledInitialized = false;
 
 // Button state
 static bool     buttonDown    = false;
@@ -46,21 +45,14 @@ void ledSetCallbacks(ButtonStartCallback onStart,
 
 void ledProcess(bool isRecording, bool hasFix) {
   if (isRecording) {
-    ledInitialized = false;
     if (millis() - lastBlink > BLINK_INTERVAL) {
       ledState = !ledState;
-      digitalWrite(BUTTON_LED_PIN, ledState);
       lastBlink = millis();
     }
   } else {
-    if (!ledInitialized) {
-      if (hasFix) {
-        digitalWrite(BUTTON_LED_PIN, HIGH);
-      }
-      ledState = HIGH;
-      ledInitialized = true;
-    }
+    ledState = hasFix;
   }
+  digitalWrite(BUTTON_LED_PIN, ledState);
 }
 
 void ledProcessButtons(bool isRecording) {
@@ -87,7 +79,6 @@ void ledProcessButtons(bool isRecording) {
         if (cbStart) cbStart();
       } else {
         if (cbStop) cbStop();
-        digitalWrite(BUTTON_LED_PIN, HIGH);
       }
     }
   }

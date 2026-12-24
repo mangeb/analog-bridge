@@ -7,7 +7,7 @@
  *  CSV column order matches the struct field order for clarity:
  *    time, lat, lon, speed, alt, dir, sats,
  *    accx/y/z, rotx/y/z, magx/y/z, imuTemp,
- *    afr, afr1, vss, map, oilp, coolant, gpsStale, keyframe (rpm is appended on the Mega)
+ *    afr, afr1, vss, map, oilp, coolant, gpsStale, keyframe, isp2Stale, rpm
  */
 #ifndef AB_SENSOR_DATA_H
 #define AB_SENSOR_DATA_H
@@ -36,7 +36,8 @@ struct SensorData {
   float vss;                   // vehicle speed (mph) from reluctor
   float map;                   // manifold vacuum/boost (inHgVac)
   float oilp;                  // oil pressure (psig)
-  float coolant;               // coolant temperature (°F)
+  float coolant;               // oil temperature (°F), from the MTX-D oil gauge
+  bool  isp2Stale;             // true if no good gauge packet for > ISP2_STALE_MS
 };
 
 #endif // AB_SENSOR_DATA_H

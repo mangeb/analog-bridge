@@ -2,14 +2,14 @@
  *  Analog Bridge — ESP32-S3 Main Entry Point
  *
  *  1969 Chevrolet Nova, 454 BBC Datalogger
- *  Firmware v2.0.0 — ESP32-S3 with WiFi live monitoring
+ *  ESP32-S3 with WiFi live monitoring
  *
  *  FreeRTOS dual-core architecture:
  *    Core 0: WiFi stack, WebSocket broadcast, serial commands
- *    Core 1: ISP2 drain, sensor reads (IMU+GPS), SD logging, LED/button
+ *    Core 1: gauges, GPS, IMU, SD logging, ignition sense, LED/button
  *
  *  Data flow:
- *    Sensor tasks → SensorData (double-buffered) → WebSocket JSON + SD CSV
+ *    Sensor tasks → one shared SensorData, under a lock → WebSocket JSON + SD CSV
  *
  *  Repository: github.com/mangeb/analog-bridge
  */
@@ -24,67 +24,68 @@
 #include "logging/sd_logger.h"
 #include "ui/serial_cmd.h"
 #include "ui/led.h"
+#include "ui/ignition.h"
 #include "web/web_server.h"
 
 //----------------------------------------------------------------
-// Double-buffered SensorData for cross-core sharing
-// Core 1 writes to backBuf, then swaps pointer.
-// Core 0 reads from frontBuf. Spinlock protects only the swap.
+// Shared sensor data
+// Each task owns some of the fields and copies only those in, so no task
+// can bring back another task's old values.
 //----------------------------------------------------------------
-static SensorData bufA = {};
-static SensorData bufB = {};
-static volatile SensorData* frontBuf = &bufA;  // Core 0 reads this
-static SensorData* backBuf = &bufB;             // Core 1 writes this
-static portMUX_TYPE bufMux = portMUX_INITIALIZER_UNLOCKED;
+static SensorData shared = {};
+static unsigned long lastEngineMs = 0;   // 0 = no good gauge packet yet
+static portMUX_TYPE sharedMux = portMUX_INITIALIZER_UNLOCKED;
 
-// Swap buffers atomically (called by Core 1 after writing)
-static void swapBuffers() {
-  portENTER_CRITICAL(&bufMux);
-  volatile SensorData* tmp = frontBuf;
-  frontBuf = backBuf;
-  backBuf = (SensorData*)tmp;
-  portEXIT_CRITICAL(&bufMux);
-}
-
-// Get snapshot of current sensor data (called by Core 0)
 static SensorData getSnapshot() {
-  SensorData snap;
-  portENTER_CRITICAL(&bufMux);
-  snap = *(const SensorData*)frontBuf;
-  portEXIT_CRITICAL(&bufMux);
+  unsigned long now = millis();
+  unsigned long fixMs = gpsGetLastFixTime();
+  portENTER_CRITICAL(&sharedMux);
+  SensorData snap = shared;
+  unsigned long engineMs = lastEngineMs;
+  portEXIT_CRITICAL(&sharedMux);
+
+  // Signed, because an update can land between the two reads above
+  snap.isp2Stale = engineMs == 0 || (long)(now - engineMs) > ISP2_STALE_MS;
+  snap.gpsStale  = fixMs == 0 || (long)(now - fixMs) > GPS_STALE_MS;
+  if (snap.gpsStale) snap.speed = 0.0f;
   return snap;
 }
 
 //----------------------------------------------------------------
-// Recording state (shared between cores via atomic/mutex)
+// Recording. The button, USB serial, dashboard and ignition only queue a
+// request. The logger task does all the work, so the file has one owner.
 //----------------------------------------------------------------
+enum RecRequest : uint8_t { REC_START, REC_STOP, REC_KEYFRAME, REC_POWER_OFF, REC_POWER_ON };
+
+static QueueHandle_t recQueue = nullptr;
 static volatile bool isRecording = false;
 static volatile unsigned long startRecord = 0;
 static volatile uint16_t keyframeCount = 0;
-static volatile bool keyframePending = false;
 
-//----------------------------------------------------------------
-// Recording control functions (called from button/serial callbacks)
-//----------------------------------------------------------------
+static void request(RecRequest r) {
+  if (r == REC_POWER_OFF) xQueueSendToFront(recQueue, &r, 0);
+  else                    xQueueSend(recQueue, &r, 0);
+}
+static void requestStart()    { request(REC_START); }
+static void requestStop()     { request(REC_STOP); }
+static void requestKeyframe() { request(REC_KEYFRAME); }
+
 static void startRecording() {
   if (isRecording) {
     Serial.println("INF: Already recording");
     return;
   }
 
-  const char* base = gpsGetFilenameBase();
-  const char* date = gpsGetDateString();
-
+  char base[16], date[24];
+  gpsGetNames(base, sizeof(base), date, sizeof(date));
   if (!sdOpenLogFile(base, date)) {
-    Serial.println("ERR: SD open failed, recording aborted");
+    Serial.println("ERR: Recording not started");
     return;
   }
 
-  isRecording = true;
-  startRecord = millis();
   keyframeCount = 0;
-  keyframePending = false;
-
+  startRecord = millis();
+  isRecording = true;
   Serial.printf("INF: Recording -> %s\n", sdGetFilename());
 }
 
@@ -94,94 +95,141 @@ static void stopRecording() {
     return;
   }
 
-  unsigned long duration = millis() - startRecord;
+  sdCloseLogFile();   // first, because the power may be going
   isRecording = false;
-  sdCloseLogFile();
 
-  unsigned long sec = duration / 1000;
-  Serial.printf("INF: Stopped — %lum %lus, %lu rows",
-    sec / 60, sec % 60, sdGetRowCount());
-  if (keyframeCount > 0) {
-    Serial.printf(", %d keyframes", keyframeCount);
-  }
-  Serial.printf(" -> %s\n", sdGetFilename());
-}
-
-static void insertKeyframe() {
-  if (!isRecording) return;
-  keyframeCount++;
-  keyframePending = true;
-  Serial.printf("INF: Keyframe #%d\n", keyframeCount);
+  unsigned long sec = (millis() - startRecord) / 1000;
+  Serial.printf("INF: Stopped — %lum %lus, %lu rows, %u keyframes -> %s\n",
+    sec / 60, sec % 60, sdGetRowCount(), keyframeCount, sdGetFilename());
 }
 
 //----------------------------------------------------------------
-// FreeRTOS Task: ISP2 Reader (Core 1, highest priority)
-// Drains ISP2 UART buffer. Runs in tight loop with 1ms yield.
-//----------------------------------------------------------------
-static void taskISP2(void *pvParameters) {
-  Serial.println("INF: taskISP2 started on core " + String(xPortGetCoreID()));
-  for (;;) {
-    isp2Read(*backBuf);
-    vTaskDelay(pdMS_TO_TICKS(1));  // Yield briefly
-  }
-}
-
-//----------------------------------------------------------------
-// FreeRTOS Task: Sensor Read + GPS (Core 1, 12.5Hz)
-// Reads IMU, processes GPS, updates backBuf, then swaps.
-//----------------------------------------------------------------
-static void taskSensors(void *pvParameters) {
-  Serial.println("INF: taskSensors started on core " + String(xPortGetCoreID()));
-  TickType_t lastWake = xTaskGetTickCount();
-
-  for (;;) {
-    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(SAMPLE_INTERVAL));
-
-    // Read sensors into back buffer
-    imuRead(*backBuf);
-    gpsRead(*backBuf);
-
-    // GPS staleness check
-    unsigned long lastFix = gpsGetLastFixTime();
-    if (lastFix == 0 || (millis() - lastFix > GPS_STALE_MS)) {
-      backBuf->gpsStale = true;
-      backBuf->speed = 0.0f;
-    } else {
-      backBuf->gpsStale = false;
-    }
-
-    // GPS fix LED
-    if (gpsHasFix()) {
-      digitalWrite(BUTTON_LED_PIN, HIGH);
-    }
-
-    // Swap to make data available to Core 0
-    swapBuffers();
-  }
-}
-
-//----------------------------------------------------------------
-// FreeRTOS Task: SD Card Logger (Core 1, 12.5Hz)
-// Writes CSV rows from the front buffer.
+// FreeRTOS Task: Logger (Core 1, 12.5Hz)
+// Handles recording requests at once and writes a CSV row every 80 ms.
 //----------------------------------------------------------------
 static void taskSDLog(void *pvParameters) {
-  Serial.println("INF: taskSDLog started on core " + String(xPortGetCoreID()));
-  TickType_t lastWake = xTaskGetTickCount();
+  const TickType_t period = pdMS_TO_TICKS(SAMPLE_INTERVAL);
+  TickType_t nextRow = xTaskGetTickCount() + period;
+  bool keyframeNext = false;
+  bool resumeOnPower = false;   // a recording was cut short by the key
 
   for (;;) {
-    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(SAMPLE_INTERVAL));
-
-    if (isRecording) {
-      SensorData snap = getSnapshot();
-      float elapsed = (float)(millis() - startRecord) / 1000.0f;
-      bool kfPending = keyframePending;
-      if (kfPending) keyframePending = false;
-
-      if (!sdWriteRow(snap, elapsed, kfPending, keyframeCount)) {
-        // SD error threshold exceeded
-        stopRecording();
+    TickType_t now = xTaskGetTickCount();
+    TickType_t wait = (int32_t)(nextRow - now) > 0 ? nextRow - now : 0;
+    RecRequest req;
+    if (xQueueReceive(recQueue, &req, wait) == pdTRUE) {
+      switch (req) {
+        case REC_START:
+          resumeOnPower = keyframeNext = false;
+          startRecording();
+          break;
+        case REC_STOP:
+          resumeOnPower = false;
+          stopRecording();
+          break;
+        case REC_KEYFRAME:
+          if (isRecording) {
+            keyframeCount = keyframeCount + 1;
+            keyframeNext = true;
+            Serial.printf("INF: Keyframe #%u\n", keyframeCount);
+          }
+          break;
+        case REC_POWER_OFF:
+          if (isRecording) {
+            stopRecording();
+            resumeOnPower = true;
+          }
+          Serial.println("INF: Ignition off");
+          break;
+        case REC_POWER_ON:
+          // Power came back before the ESP32 ran out: carry on in a new file
+          Serial.println("INF: Ignition on");
+          if (resumeOnPower && !isRecording) startRecording();
+          resumeOnPower = false;
+          break;
       }
+      continue;
     }
+
+    nextRow += period;
+    if ((int32_t)(xTaskGetTickCount() - nextRow) > 0) {
+      nextRow = xTaskGetTickCount() + period;   // a slow card made us late: skip, don't bunch up
+    }
+    if (!isRecording) continue;
+
+    float elapsed = (millis() - startRecord) / 1000.0f;
+    uint16_t mark = keyframeNext ? keyframeCount : 0;
+    keyframeNext = false;
+    if (!sdWriteRow(getSnapshot(), elapsed, mark)) stopRecording();
+  }
+}
+
+//----------------------------------------------------------------
+// FreeRTOS Task: Ignition sense (Core 1, highest priority)
+//----------------------------------------------------------------
+static IgnitionMonitor ignition;
+
+static void taskIgnition(void *pvParameters) {
+  for (;;) {
+    IgnEvent e = ignition.update(ignitionReadVolts(), IGN_ON_VOLTS, IGN_OFF_VOLTS,
+                                 IGN_ON_SAMPLES, IGN_OFF_SAMPLES);
+    if (e == IGN_WENT_OFF) request(REC_POWER_OFF);
+    if (e == IGN_WENT_ON)  request(REC_POWER_ON);
+    vTaskDelay(pdMS_TO_TICKS(IGN_POLL_MS));
+  }
+}
+
+//----------------------------------------------------------------
+// FreeRTOS Task: Gauge chain (Core 1)
+//----------------------------------------------------------------
+static void taskISP2(void *pvParameters) {
+  EngineData e;
+  for (;;) {
+    if (isp2Read(e)) {
+      portENTER_CRITICAL(&sharedMux);
+      shared.afr = e.afr;   shared.afr1 = e.afr1;
+      shared.rpm = e.rpm;   shared.vss = e.vss;   shared.map = e.map;
+      shared.oilp = e.oilp; shared.coolant = e.coolant;
+      lastEngineMs = millis();
+      portEXIT_CRITICAL(&sharedMux);
+    }
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+}
+
+//----------------------------------------------------------------
+// FreeRTOS Task: GPS (Core 1)
+//----------------------------------------------------------------
+static void taskGPS(void *pvParameters) {
+  SensorData g = {};
+  gpsConfigure();
+  for (;;) {
+    if (gpsRead(g)) {
+      portENTER_CRITICAL(&sharedMux);
+      shared.lat = g.lat;     shared.lon = g.lon;
+      shared.speed = g.speed; shared.alt = g.alt; shared.dir = g.dir;
+      shared.satellites = g.satellites;
+      portEXIT_CRITICAL(&sharedMux);
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+//----------------------------------------------------------------
+// FreeRTOS Task: Motion sensor (Core 1, 12.5Hz)
+//----------------------------------------------------------------
+static void taskSensors(void *pvParameters) {
+  SensorData m = {};
+  TickType_t lastWake = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(SAMPLE_INTERVAL));
+    imuRead(m);
+    portENTER_CRITICAL(&sharedMux);
+    shared.accx = m.accx; shared.accy = m.accy; shared.accz = m.accz;
+    shared.rotx = m.rotx; shared.roty = m.roty; shared.rotz = m.rotz;
+    shared.magx = m.magx; shared.magy = m.magy; shared.magz = m.magz;
+    shared.imuTemp = m.imuTemp;
+    portEXIT_CRITICAL(&sharedMux);
   }
 }
 
@@ -189,41 +237,35 @@ static void taskSDLog(void *pvParameters) {
 // FreeRTOS Task: WebSocket Broadcast (Core 0, 5Hz)
 //----------------------------------------------------------------
 static void taskWebSocket(void *pvParameters) {
-  Serial.println("INF: taskWebSocket started on core " + String(xPortGetCoreID()));
   TickType_t lastWake = xTaskGetTickCount();
-
   for (;;) {
     vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(WS_BROADCAST_MS));
 
-    SensorData snap = getSnapshot();
-    float duration = isRecording ? (float)(millis() - startRecord) / 1000.0f : 0.0f;
-    webBroadcast(snap, isRecording, sdGetFilename(), sdGetRowCount(),
-                 duration, keyframeCount);
+    float duration = isRecording ? (millis() - startRecord) / 1000.0f : 0.0f;
+    webBroadcast(getSnapshot(), isRecording, sdGetFilename(), sdGetRowCount(),
+                 duration, keyframeCount, ignition.volts());
     webCleanup();
   }
 }
 
 //----------------------------------------------------------------
-// FreeRTOS Task: Serial Commands (Core 0, 100ms poll)
+// FreeRTOS Task: Commands from USB serial and the dashboard (Core 0)
 //----------------------------------------------------------------
 static void taskSerialCmd(void *pvParameters) {
-  Serial.println("INF: taskSerialCmd started on core " + String(xPortGetCoreID()));
   for (;;) {
-    SensorData snap = getSnapshot();
-    serialCmdProcess(snap, isRecording);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    serialCmdProcess(getSnapshot(), isRecording);
+    vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
 
 //----------------------------------------------------------------
-// FreeRTOS Task: LED + Button (Core 1, 100ms poll)
+// FreeRTOS Task: LED + Button (Core 1)
 //----------------------------------------------------------------
 static void taskLED(void *pvParameters) {
-  Serial.println("INF: taskLED started on core " + String(xPortGetCoreID()));
   for (;;) {
     ledProcess(isRecording, gpsHasFix());
     ledProcessButtons(isRecording);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(20));
   }
 }
 
@@ -231,6 +273,9 @@ static void taskLED(void *pvParameters) {
 // Arduino setup() — runs on Core 1
 //----------------------------------------------------------------
 void setup() {
+#if ARDUINO_USB_CDC_ON_BOOT
+  Serial.setTxTimeoutMs(0);   // never wait for a laptop that isn't plugged in
+#endif
   Serial.begin(115200);
   delay(500);  // Let USB-CDC enumerate
 
@@ -246,17 +291,20 @@ void setup() {
   Serial.println("  Type '?' for commands");
   Serial.println();
 
+  recQueue = xQueueCreate(8, sizeof(RecRequest));
+
   // Initialize subsystems
   gpsInit();
   isp2Init();
   sdInit();
   imuInit();    // Includes NVS cal load + gyro auto-zero (~2.5s)
   ledInit();
+  ignitionInit();
   webInit();
 
   // Set up callbacks
-  serialCmdInit(startRecording, stopRecording, insertKeyframe);
-  ledSetCallbacks(startRecording, stopRecording, insertKeyframe);
+  serialCmdInit(requestStart, requestStop, requestKeyframe);
+  ledSetCallbacks(requestStart, requestStop, requestKeyframe);
 
   Serial.println("INF: Boot complete");
   Serial.printf("INF: Free heap after init: %d bytes\n", ESP.getFreeHeap());
@@ -268,6 +316,10 @@ void setup() {
     NULL, TASK_ISP2_PRIORITY,    NULL, TASK_ISP2_CORE);
   xTaskCreatePinnedToCore(taskSensors,   "Sensors", TASK_SENSORS_STACK,
     NULL, TASK_SENSORS_PRIORITY, NULL, TASK_SENSORS_CORE);
+  xTaskCreatePinnedToCore(taskGPS,       "GPS",     TASK_GPS_STACK,
+    NULL, TASK_GPS_PRIORITY,     NULL, TASK_GPS_CORE);
+  xTaskCreatePinnedToCore(taskIgnition,  "Ign",     TASK_IGN_STACK,
+    NULL, TASK_IGN_PRIORITY,     NULL, TASK_IGN_CORE);
   xTaskCreatePinnedToCore(taskSDLog,     "SDLog",   TASK_SDLOG_STACK,
     NULL, TASK_SDLOG_PRIORITY,   NULL, TASK_SDLOG_CORE);
   xTaskCreatePinnedToCore(taskLED,       "LED",     TASK_LED_STACK,

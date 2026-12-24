@@ -17,7 +17,8 @@ void webInit();
 // Call at WS_BROADCAST_MS interval (5Hz).
 void webBroadcast(const SensorData &data, bool isRecording,
                   const char* filename, unsigned long rowCount,
-                  float duration, uint16_t keyframeCount);
+                  float duration, uint16_t keyframeCount,
+                  float ignitionVolts);
 
 // Get number of connected WebSocket clients.
 int webGetClientCount();

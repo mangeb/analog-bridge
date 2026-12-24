@@ -4,17 +4,19 @@
  *  Connects to ws://<host>/ws, receives JSON at 5Hz,
  *  updates all gauge elements and the G-force canvas.
  *
- *  Falls back to demo mode (simulated Potrero Hill → Portola Valley
- *  route data) when WebSocket connection is unavailable — e.g. when
- *  opened as a standalone file or served from a dev server.
+ *  When the connection drops, the readings go blank and it keeps trying to
+ *  reconnect. Demo data (simulated Potrero Hill → Portola Valley route) only
+ *  runs when asked for with ?demo, or when opened as a standalone file, and
+ *  shows a banner the whole time.
  */
 
-import { startDemo, stopDemo, isDemoRunning } from './demo.js';
+import { startDemo } from './demo.js';
 
 // DOM element cache
 const el = {
   wsDot:    document.getElementById('ws-dot'),
   wsStatus: document.getElementById('ws-status'),
+  demoBanner: document.getElementById('demo-banner'),
   recBadge: document.getElementById('rec-badge'),
   gpsSats:  document.getElementById('gps-sats'),
   heap:     document.getElementById('heap'),
@@ -29,7 +31,8 @@ const el = {
   cltCard:  document.getElementById('clt-card'),
   clt:      document.getElementById('clt-val'),
   cltC:     document.getElementById('clt-c-val'),
-  // Speed + MAP
+  // Engine speed + vacuum, road speed
+  rpm:      document.getElementById('rpm-val'),
   vss:      document.getElementById('vss-val'),
   gpsSpd:   document.getElementById('gps-spd-val'),
   map:      document.getElementById('map-val'),
@@ -64,11 +67,14 @@ function afrClass(val) {
 }
 
 //----------------------------------------------------------------
-// Coolant temp color coding
+// Oil temp color coding. The JSON key is still "clt" (and the CSV column
+// "coolant"), but the sender is the MTX-D oil gauge's, which reads 120-280 F.
 //----------------------------------------------------------------
+const OIL_TEMP_ALARM_F = 260;
+
 function cltClass(val) {
-  if (val >= 210) return 'clt-hot';
-  if (val >= 200) return 'clt-warm';
+  if (val >= OIL_TEMP_ALARM_F) return 'clt-hot';
+  if (val >= 240) return 'clt-warm';
   if (val >= 180) return 'clt-normal';
   return 'clt-cold';
 }
@@ -121,44 +127,10 @@ function drawGForce(ax, ay) {
 // Update UI from JSON frame
 //----------------------------------------------------------------
 function update(d) {
-  // AFR — combined average is the big number, banks are smaller
-  const afr1 = d.eng.afr;
-  const afr2 = d.eng.afr1;
-  const hasAfr1 = afr1 > 0;
-  const hasAfr2 = afr2 > 0;
-  let afrAvg = 0;
-  if (hasAfr1 && hasAfr2) afrAvg = (afr1 + afr2) / 2;
-  else if (hasAfr1) afrAvg = afr1;
-  else if (hasAfr2) afrAvg = afr2;
-
-  const afrNoData = afrAvg <= 0;
-  const afrLean = afrAvg > 14.7;
-  const afrAlarm = afrNoData || afrLean;
-  el.afrAvg.textContent = afrNoData ? '--' : afrAvg.toFixed(1);
-  el.afrAvg.className = 'gauge-value ' + (afrNoData ? 'warn-oil' : afrClass(afrAvg));
-  el.afrCard.classList.toggle('alarm-active', afrAlarm);
-  el.afr1.textContent = hasAfr1 ? afr1.toFixed(1) : '--';
-  el.afr2.textContent = hasAfr2 ? afr2.toFixed(1) : '--';
-
-  // Oil pressure — alarm if under 5 psi (including 0 = engine off)
-  const oilVal = d.eng.oil;
-  el.oil.textContent = Math.round(oilVal);
-  const oilAlarm = oilVal < 5;
-  el.oil.className = 'gauge-value' + (oilAlarm ? ' warn-oil' : '');
-  el.oilCard.classList.toggle('alarm-active', oilAlarm);
-
-  // Coolant — color gradient + alarm if over 210 F
-  const cltVal = d.eng.clt;
-  el.clt.textContent = cltVal > 0 ? Math.round(cltVal) : '--';
-  const cltAlarm = cltVal >= 210;
-  el.clt.className = 'gauge-value ' + (cltVal > 0 ? cltClass(cltVal) : 'clt-cold');
-  el.cltC.textContent = cltVal > 0 ? Math.round((cltVal - 32) * 5 / 9) : '--';
-  el.cltCard.classList.toggle('alarm-active', cltAlarm);
+  updateEngine(d.eng);
 
   // Speed — GPS is primary (big), VSS is secondary (small)
-  el.gpsSpd.textContent = d.gps.spd > 0 ? d.gps.spd.toFixed(0) : '0';
-  el.vss.textContent = d.eng.vss > 0 ? d.eng.vss.toFixed(0) : '0';
-  el.map.textContent = d.eng.map !== undefined ? d.eng.map.toFixed(1) : '--';
+  el.gpsSpd.textContent = d.gps.stale ? '--' : d.gps.spd.toFixed(0);
 
   // GPS
   el.gpsSats.textContent = d.gps.sat + ' sat' + (d.gps.stale ? '!' : '');
@@ -196,6 +168,61 @@ function update(d) {
 }
 
 //----------------------------------------------------------------
+// Gauge readings. eng.stale means nothing valid has come from the gauges for
+// a moment, so the last values are old and must not look current.
+//----------------------------------------------------------------
+function updateEngine(eng) {
+  if (eng.stale) {
+    for (const e of [el.afrAvg, el.afr1, el.afr2, el.oil, el.clt, el.cltC, el.rpm, el.map, el.vss]) {
+      e.textContent = '--';
+    }
+    el.afrAvg.className = 'gauge-value afr-stoich';
+    el.oil.className = 'gauge-value';
+    el.clt.className = 'gauge-value clt-cold';
+    for (const c of [el.afrCard, el.oilCard, el.cltCard]) c.classList.remove('alarm-active');
+    return;
+  }
+
+  // AFR — combined average is the big number, banks are smaller
+  const afr1 = eng.afr;
+  const afr2 = eng.afr1;
+  const hasAfr1 = afr1 > 0;
+  const hasAfr2 = afr2 > 0;
+  let afrAvg = 0;
+  if (hasAfr1 && hasAfr2) afrAvg = (afr1 + afr2) / 2;
+  else if (hasAfr1) afrAvg = afr1;
+  else if (hasAfr2) afrAvg = afr2;
+
+  const afrNoData = afrAvg <= 0;
+  const afrLean = afrAvg > 14.7;
+  const afrAlarm = afrNoData || afrLean;
+  el.afrAvg.textContent = afrNoData ? '--' : afrAvg.toFixed(1);
+  el.afrAvg.className = 'gauge-value ' + (afrNoData ? 'warn-oil' : afrClass(afrAvg));
+  el.afrCard.classList.toggle('alarm-active', afrAlarm);
+  el.afr1.textContent = hasAfr1 ? afr1.toFixed(1) : '--';
+  el.afr2.textContent = hasAfr2 ? afr2.toFixed(1) : '--';
+
+  // Oil pressure — alarm if under 5 psi (including 0 = engine off)
+  const oilVal = eng.oil;
+  el.oil.textContent = Math.round(oilVal);
+  const oilAlarm = oilVal < 5;
+  el.oil.className = 'gauge-value' + (oilAlarm ? ' warn-oil' : '');
+  el.oilCard.classList.toggle('alarm-active', oilAlarm);
+
+  // Oil temperature — color gradient + alarm
+  const cltVal = eng.clt;
+  el.clt.textContent = cltVal > 0 ? Math.round(cltVal) : '--';
+  const cltAlarm = cltVal >= OIL_TEMP_ALARM_F;
+  el.clt.className = 'gauge-value ' + (cltVal > 0 ? cltClass(cltVal) : 'clt-cold');
+  el.cltC.textContent = cltVal > 0 ? Math.round((cltVal - 32) * 5 / 9) : '--';
+  el.cltCard.classList.toggle('alarm-active', cltAlarm);
+
+  el.rpm.textContent = eng.rpm !== undefined ? Math.round(eng.rpm) : '--';
+  el.map.textContent = eng.map !== undefined ? eng.map.toFixed(1) : '--';
+  el.vss.textContent = eng.vss > 0 ? eng.vss.toFixed(0) : '0';
+}
+
+//----------------------------------------------------------------
 // Serial command buttons — send single-char over WebSocket
 //----------------------------------------------------------------
 document.querySelectorAll('.cmd-btn').forEach(btn => {
@@ -215,66 +242,80 @@ document.querySelectorAll('.cmd-btn').forEach(btn => {
 });
 
 //----------------------------------------------------------------
-// WebSocket connection with auto-reconnect + demo fallback
+// WebSocket connection with auto-reconnect
 //----------------------------------------------------------------
 let ws = null;
-let reconnectTimer = null;
-let failCount = 0;
-const DEMO_AFTER_FAILS = 2; // Enter demo after 2 failed WS attempts (~4s)
+let lastFrameMs = 0;
+const RECONNECT_MS = 2000;
+const NO_DATA_MS = 3000; // 15 missed frames: treat the link as dead
 
-function enterDemoMode() {
-  el.wsDot.className = 'w-2 h-2 rounded-full bg-amber-500 transition-colors';
-  el.wsStatus.textContent = 'Demo Mode';
-  startDemo(update);
+function setStatus(dot, text) {
+  el.wsDot.className = `w-2 h-2 rounded-full ${dot} transition-colors`;
+  el.wsStatus.textContent = text;
+}
+
+// Nothing on screen may look live while no data is coming in
+function blankReadings() {
+  updateEngine({ stale: true });
+  el.gpsSpd.textContent = '--';
+  el.gpsSats.textContent = '-- sat';
+  for (const e of [el.gLat, el.gFwd, el.ax, el.ay, el.az, el.gx, el.gy, el.gz, el.mx, el.my, el.mz, el.tmp]) {
+    e.textContent = '--';
+  }
+  drawGForce(0, 0);
+  el.recBadge.classList.add('hidden');
+  el.recInfo.classList.add('hidden');
 }
 
 function connect() {
-  // file:// can't do WebSocket — go straight to demo
-  if (location.protocol === 'file:') {
-    enterDemoMode();
-    return;
-  }
+  const sock = new WebSocket(`ws://${location.host}/ws`);
+  ws = sock;
 
-  const url = `ws://${location.host}/ws`;
-  ws = new WebSocket(url);
-
-  ws.onopen = () => {
-    failCount = 0;
-    // If demo was running, stop it — live data takes over
-    if (isDemoRunning()) stopDemo();
-
-    el.wsDot.className = 'w-2 h-2 rounded-full bg-green-500 transition-colors';
-    el.wsStatus.textContent = 'Connected';
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
+  sock.onopen = () => {
+    lastFrameMs = Date.now();
+    setStatus('bg-green-500', 'Connected');
   };
 
-  ws.onclose = () => {
-    failCount++;
-    el.wsDot.className = 'w-2 h-2 rounded-full bg-red-500 transition-colors';
-    el.wsStatus.textContent = 'Disconnected';
-
-    if (failCount >= DEMO_AFTER_FAILS && !isDemoRunning()) {
-      enterDemoMode();
-    } else if (!isDemoRunning()) {
-      reconnectTimer = setTimeout(connect, 2000);
-    }
+  sock.onclose = () => {
+    if (ws !== sock) return; // already given up on
+    setStatus('bg-red-500', 'No connection to logger, retrying');
+    blankReadings();
+    setTimeout(connect, RECONNECT_MS);
   };
 
-  ws.onerror = () => {
-    ws.close();
+  sock.onerror = () => {
+    sock.close();
   };
 
-  ws.onmessage = (event) => {
+  sock.onmessage = (event) => {
+    if (ws !== sock) return;
+    let d;
     try {
-      const d = JSON.parse(event.data);
-      update(d);
+      d = JSON.parse(event.data);
     } catch (e) {
-      // Ignore parse errors
+      return; // Ignore parse errors
     }
+    lastFrameMs = Date.now();
+    update(d);
   };
 }
 
-connect();
+// A phone that walks out of range can keep a dead socket "open" for minutes,
+// and closing it can hang as long, so drop it and start a new one.
+function checkLink() {
+  if (ws.readyState !== WebSocket.OPEN || Date.now() - lastFrameMs <= NO_DATA_MS) return;
+  const dead = ws;
+  setStatus('bg-red-500', 'No data from logger, retrying');
+  blankReadings();
+  connect();
+  dead.close();
+}
+
+if (location.protocol === 'file:' || new URLSearchParams(location.search).has('demo')) {
+  setStatus('bg-amber-500', 'Demo');
+  el.demoBanner.classList.remove('hidden');
+  startDemo(update);
+} else {
+  connect();
+  setInterval(checkLink, 1000);
+}

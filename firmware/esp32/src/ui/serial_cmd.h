@@ -22,6 +22,9 @@ void serialCmdInit(CmdStartCallback onStart,
 // Process available serial input. Non-blocking.
 void serialCmdProcess(const SensorData &data, bool isRecording);
 
+// Hand over a command character from the dashboard. Safe from any task.
+void serialCmdFromWeb(char c);
+
 // Print system status (for 'v' command, also used by WebSocket)
 void serialCmdPrintStatus(const SensorData &data, bool isRecording);
 

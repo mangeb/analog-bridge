@@ -13,13 +13,19 @@
 #include "config.h"
 #include <TinyGPSPlus.h>
 #include <HardwareSerial.h>
+#include <time.h>
 
 static HardwareSerial gpsSerial(GPS_UART_NUM);
 static TinyGPSPlus gps;
 static bool firstFix = false;
 static unsigned long lastFixMs = 0;
+static bool atFastBaud = false;
+static volatile bool reconfigRequested = false;
+
+// Read by the logger task while the GPS task writes them
 static char filenameBuf[16] = "CLOG";
 static char dateBuf[24] = "";
+static portMUX_TYPE nameMux = portMUX_INITIALIZER_UNLOCKED;
 
 //----------------------------------------------------------------
 // UBX GPS configuration commands (no PROGMEM needed on ESP32)
@@ -63,34 +69,77 @@ static void sendUBX(const uint8_t *cmd, size_t len) {
 // Public API
 //----------------------------------------------------------------
 
+// True once "$G" (the start of an NMEA sentence) arrives at the current baud
+static bool gpsHeard(unsigned long timeoutMs) {
+  bool dollar = false;
+  unsigned long start = millis();
+  while (millis() - start < timeoutMs) {
+    while (gpsSerial.available() > 0) {
+      char c = gpsSerial.read();
+      if (dollar && c == 'G') return true;
+      dollar = (c == '$');
+    }
+    delay(5);
+  }
+  return false;
+}
+
 void gpsInit() {
-  gpsReconfigure();
-}
-
-void gpsReconfigure() {
-  // Step 1: switch u-blox from 9600 → 115200
+  gpsSerial.setRxBufferSize(GPS_RX_BUFFER);   // must come before begin()
   gpsSerial.begin(GPS_BAUD_INIT, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
-  delay(50);
-  sendUBX(UBX_CFG_PRT_115200, sizeof(UBX_CFG_PRT_115200));
-  delay(50);
-
-  // Step 2: reopen at new baud rate
-  gpsSerial.updateBaudRate(GPS_BAUD_FAST);
-  delay(50);
-
-  // Step 3: set 5Hz update rate
-  sendUBX(UBX_CFG_RATE_5HZ, sizeof(UBX_CFG_RATE_5HZ));
-  delay(50);
-
-  Serial.println("INF: GPS configured — 115200 baud, 5Hz");
 }
 
-void gpsRead(SensorData &data) {
-  while (gpsSerial.available() > 0) {
-    gps.encode(gpsSerial.read());
+// Switch the module from 9600 to 115200 baud and ask for 5 Hz. If it never
+// answers at 115200 (its RX wire is missing, so it can't hear us), go back to
+// 9600 baud and use the 1 Hz it sends there. Takes up to 6 s.
+void gpsConfigure() {
+  atFastBaud = false;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    gpsSerial.updateBaudRate(GPS_BAUD_INIT);
+    delay(50);
+    sendUBX(UBX_CFG_PRT_115200, sizeof(UBX_CFG_PRT_115200));
+    gpsSerial.flush();
+    delay(50);
+
+    gpsSerial.updateBaudRate(GPS_BAUD_FAST);
+    delay(50);
+    sendUBX(UBX_CFG_RATE_5HZ, sizeof(UBX_CFG_RATE_5HZ));
+    gpsSerial.flush();
+    delay(50);
+
+    // Text received before the switch would pass for an answer
+    while (gpsSerial.available() > 0) gpsSerial.read();
+    if (gpsHeard(1500)) {
+      atFastBaud = true;
+      Serial.println("INF: GPS OK, 115200 baud, 5Hz requested");
+      return;
+    }
   }
 
-  if (gps.location.isUpdated() && gps.location.isValid()) {
+  gpsSerial.updateBaudRate(GPS_BAUD_INIT);
+  Serial.println("INF: GPS silent at 115200, trying 9600");
+  if (gpsHeard(2500)) {
+    Serial.println("WRN: GPS ignores commands, using 9600 baud (check wire GPIO17 to GPS RX)");
+  } else {
+    Serial.println("ERR: No GPS data (check wire GPS TX to GPIO18)");
+  }
+}
+
+void gpsRequestReconfigure() { reconfigRequested = true; }
+bool gpsIsFast() { return atFastBaud; }
+
+bool gpsRead(SensorData &data) {
+  if (reconfigRequested) {
+    reconfigRequested = false;
+    gpsConfigure();
+  }
+
+  bool fresh = false;
+  while (gpsSerial.available() > 0) {
+    if (!gps.encode(gpsSerial.read())) continue;
+    if (!gps.location.isUpdated() || !gps.location.isValid()) continue;
+
+    fresh = true;
     firstFix = true;
     lastFixMs = millis();
 
@@ -102,14 +151,24 @@ void gpsRead(SensorData &data) {
     data.dir   = gps.course.deg();
     data.satellites = gps.satellites.value();
 
-    // Build filename from GPS time
-    if (gps.time.isValid() && gps.date.isValid()) {
-      int localHour = (gps.time.hour() + UTC_OFFSET + 24) % 24;
-      snprintf(dateBuf, sizeof(dateBuf), "%02d/%02d/%02d %02d:%02d:%02d",
-        gps.date.day(), gps.date.month(), gps.date.year() % 100,
-        localHour, gps.time.minute(), gps.time.second());
-      snprintf(filenameBuf, sizeof(filenameBuf), "%02d%02d%02d",
-        gps.date.day(), localHour, gps.time.minute());
+    if (gps.time.isValid() && gps.date.isValid() && gps.date.year() >= 2020) {
+      // Shift to local time through the epoch, so the date rolls over too
+      struct tm t = {};
+      t.tm_year = gps.date.year() - 1900;
+      t.tm_mon  = gps.date.month() - 1;
+      t.tm_mday = gps.date.day();
+      t.tm_hour = gps.time.hour() + UTC_OFFSET;
+      t.tm_min  = gps.time.minute();
+      t.tm_sec  = gps.time.second();
+      mktime(&t);   // normalizes the fields. The ESP32's time zone is UTC
+
+      char date[sizeof(dateBuf)], name[sizeof(filenameBuf)];
+      strftime(date, sizeof(date), "%d/%m/%y %H:%M:%S", &t);
+      strftime(name, sizeof(name), "%d%H%M", &t);
+      portENTER_CRITICAL(&nameMux);
+      memcpy(dateBuf, date, sizeof(dateBuf));
+      memcpy(filenameBuf, name, sizeof(filenameBuf));
+      portEXIT_CRITICAL(&nameMux);
     }
 
 #ifdef GPS_DEBUG
@@ -118,18 +177,21 @@ void gpsRead(SensorData &data) {
       gps.speed.mph(), gps.satellites.value());
 #endif
   }
+  return fresh;
 }
 
 bool gpsHasFix() {
   return firstFix;
 }
 
-const char* gpsGetFilenameBase() {
-  return filenameBuf;
-}
-
-const char* gpsGetDateString() {
-  return dateBuf;
+void gpsGetNames(char *filename, size_t filenameLen, char *date, size_t dateLen) {
+  char f[sizeof(filenameBuf)], d[sizeof(dateBuf)];
+  portENTER_CRITICAL(&nameMux);
+  memcpy(f, filenameBuf, sizeof(f));
+  memcpy(d, dateBuf, sizeof(d));
+  portEXIT_CRITICAL(&nameMux);
+  strlcpy(filename, f, filenameLen);
+  strlcpy(date, d, dateLen);
 }
 
 unsigned long gpsGetLastFixTime() {

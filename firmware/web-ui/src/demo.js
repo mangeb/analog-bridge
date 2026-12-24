@@ -3,8 +3,8 @@
  *
  *  Parses the embedded demo CSV (Potrero Hill → Portola Valley) and
  *  replays it through the same update() function used by the live
- *  WebSocket feed. Activates automatically when WS connection fails
- *  or when the page is opened via file://.
+ *  WebSocket feed. Runs only with ?demo in the address or when the page is
+ *  opened via file://, never in place of a lost connection.
  *
  *  Replay rate: 200ms (5Hz) matching WS_BROADCAST_MS.
  *  CSV sample rate: 80ms (12.5Hz), so we advance ~2 rows per tick.
@@ -14,7 +14,6 @@ import { DEMO_CSV } from './demo-data.js';
 
 let demoRows = null;
 let demoIdx = 0;
-let demoTimer = null;
 let maxKf = 0;
 
 const REPLAY_MS = 200;    // 5Hz, matches WebSocket broadcast rate
@@ -66,6 +65,8 @@ function parseDemoData() {
         map:  parseFloat(c[20]),
         oil:  parseFloat(c[21]),
         clt:  parseFloat(c[22]),
+        // The demo drive has no RPM column: idle, or roughly top gear
+        rpm:  parseFloat(c[21]) < 5 ? 0 : Math.max(800, parseFloat(c[3]) * 38),
       },
       rec: {
         on:   true,
@@ -82,14 +83,14 @@ function parseDemoData() {
 
 /**
  * Start demo replay, calling updateFn with each frame at 5Hz.
- * Loops indefinitely until stopDemo() is called.
+ * Loops until the page is closed.
  */
 export function startDemo(updateFn) {
   if (!demoRows) demoRows = parseDemoData();
   demoIdx = 0;
   maxKf = 0;
 
-  demoTimer = setInterval(() => {
+  setInterval(() => {
     if (demoIdx >= demoRows.length) {
       // Loop — brief visual reset
       demoIdx = 0;
@@ -106,21 +107,4 @@ export function startDemo(updateFn) {
     updateFn(row);
     demoIdx += SKIP;
   }, REPLAY_MS);
-}
-
-/**
- * Stop demo replay.
- */
-export function stopDemo() {
-  if (demoTimer) {
-    clearInterval(demoTimer);
-    demoTimer = null;
-  }
-}
-
-/**
- * Check if demo is currently running.
- */
-export function isDemoRunning() {
-  return demoTimer !== null;
 }

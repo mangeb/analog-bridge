@@ -23,10 +23,10 @@ void ledSetCallbacks(ButtonStartCallback onStart,
                      ButtonStopCallback onStop,
                      ButtonKeyframeCallback onKeyframe);
 
-// Process LED blink state. Call periodically (~100ms).
+// Process LED blink state. Call every 20 ms.
 void ledProcess(bool isRecording, bool hasFix);
 
-// Process button input. Call periodically (~100ms).
+// Process button input. Call every 20 ms.
 void ledProcessButtons(bool isRecording);
 
 // Triple-blink to confirm keyframe.

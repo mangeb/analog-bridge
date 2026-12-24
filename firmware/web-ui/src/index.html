@@ -21,6 +21,11 @@
     </div>
   </header>
 
+  <!-- Always visible while the numbers are not from the car -->
+  <div id="demo-banner" class="hidden bg-amber-500 text-slate-950 text-center text-sm font-bold py-2">
+    DEMO: these numbers are made up, not from the car
+  </div>
+
   <main class="max-w-lg mx-auto px-3 py-4 space-y-3">
 
     <!-- AFR (most important — first) -->
@@ -33,7 +38,7 @@
       </div>
     </section>
 
-    <!-- Oil + Coolant (critical alarms) -->
+    <!-- Oil pressure + temperature (critical alarms) -->
     <section class="grid grid-cols-2 gap-3">
       <div id="oil-card" class="gauge-card">
         <div class="gauge-label">Oil Pressure</div>
@@ -41,25 +46,33 @@
         <div class="gauge-unit">psi</div>
       </div>
       <div id="clt-card" class="gauge-card">
-        <div class="gauge-label">Coolant</div>
+        <div class="gauge-label">Oil Temp</div>
         <div id="clt-val" class="gauge-value">--</div>
         <div class="gauge-unit">&deg;F</div>
         <div class="text-xs text-slate-600 font-mono mt-1"><span id="clt-c-val">--</span>&deg;C</div>
       </div>
     </section>
 
-    <!-- Speed (VSS + GPS combined) + MAP -->
+    <!-- RPM + vacuum -->
     <section class="grid grid-cols-2 gap-3">
+      <div class="gauge-card">
+        <div class="gauge-label">RPM</div>
+        <div id="rpm-val" class="gauge-value text-3xl">--</div>
+      </div>
+      <div class="gauge-card">
+        <div class="gauge-label">Vacuum</div>
+        <div id="map-val" class="gauge-value text-3xl">--</div>
+        <div class="gauge-unit">"Hg</div>
+      </div>
+    </section>
+
+    <!-- Speed (VSS + GPS combined) -->
+    <section>
       <div class="gauge-card">
         <div class="gauge-label">Speed</div>
         <div id="gps-spd-val" class="gauge-value text-3xl">--</div>
         <div class="gauge-unit">mph (GPS)</div>
         <div class="text-xs text-slate-600 font-mono mt-1">VSS: <span id="vss-val">--</span> mph</div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">MAP</div>
-        <div id="map-val" class="gauge-value text-3xl">--</div>
-        <div class="gauge-unit">"Hg</div>
       </div>
     </section>
 

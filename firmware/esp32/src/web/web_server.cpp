@@ -7,6 +7,7 @@
  */
 #include "web_server.h"
 #include "config.h"
+#include "ui/serial_cmd.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <ESPmDNS.h>
@@ -34,9 +35,14 @@ static void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
     case WS_EVT_ERROR:
       Serial.printf("WRN: WebSocket error on client #%u\n", client->id());
       break;
-    case WS_EVT_DATA:
-      // Client-to-server messages (future: remote commands)
+    case WS_EVT_DATA: {
+      // The dashboard's buttons send one command character
+      AwsFrameInfo *info = (AwsFrameInfo *)arg;
+      if (info->final && info->index == 0 && info->len == 1 && len == 1) {
+        serialCmdFromWeb((char)data[0]);
+      }
       break;
+    }
     default:
       break;
   }
@@ -95,17 +101,20 @@ void webInit() {
 
 void webBroadcast(const SensorData &data, bool isRecording,
                   const char* filename, unsigned long rowCount,
-                  float duration, uint16_t keyframeCount) {
+                  float duration, uint16_t keyframeCount,
+                  float ignitionVolts) {
   if (ws.count() == 0) return;  // No clients, skip serialization
 
-  // Build JSON payload (~350 bytes)
-  char json[512];
+  // Build JSON payload (~500 bytes)
+  char json[768];
   int len = snprintf(json, sizeof(json),
     "{\"t\":%.3f,"
     "\"gps\":{\"lat\":%.7f,\"lon\":%.7f,\"spd\":%.1f,\"alt\":%.0f,\"dir\":%.0f,\"sat\":%d,\"stale\":%s},"
     "\"imu\":{\"ax\":%.2f,\"ay\":%.2f,\"az\":%.2f,\"gx\":%.1f,\"gy\":%.1f,\"gz\":%.1f,"
             "\"mx\":%.0f,\"my\":%.0f,\"mz\":%.0f,\"tmp\":%.1f},"
-    "\"eng\":{\"afr\":%.1f,\"afr1\":%.1f,\"vss\":%.1f,\"map\":%.1f,\"oil\":%.0f,\"clt\":%.0f},"
+    "\"eng\":{\"afr\":%.1f,\"afr1\":%.1f,\"vss\":%.1f,\"map\":%.1f,\"oil\":%.0f,\"clt\":%.0f,"
+            "\"rpm\":%.0f,\"stale\":%s},"
+    "\"ign\":%.1f,"
     "\"rec\":{\"on\":%s,\"file\":\"%s\",\"rows\":%lu,\"dur\":%.1f,\"kf\":%d}}",
     (float)millis() / 1000.0f,
     // GPS — convert degE7 back to float for JSON
@@ -118,13 +127,16 @@ void webBroadcast(const SensorData &data, bool isRecording,
     data.magx, data.magy, data.magz, data.imuTemp,
     // Engine
     data.afr, data.afr1, data.vss, data.map, data.oilp, data.coolant,
+    data.rpm, data.isp2Stale ? "true" : "false",
+    ignitionVolts,
     // Recording
     isRecording ? "true" : "false",
     filename ? filename : "",
     rowCount, duration, keyframeCount
   );
 
-  ws.textAll(json, len);
+  // snprintf returns the length it wanted, which may be more than it wrote
+  if (len > 0 && len < (int)sizeof(json)) ws.textAll(json, len);
 }
 
 int webGetClientCount() {

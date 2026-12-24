@@ -104,7 +104,9 @@ void imuRead(SensorData &data) {
   Wire.beginTransmission(MPU9250_SLAVE_ADDRESS);
   Wire.write(MPU9250_ACCEL_XOUT_H);
   Wire.endTransmission(false);  // repeated start
-  Wire.requestFrom((uint8_t)MPU9250_SLAVE_ADDRESS, (uint8_t)14);
+  if (Wire.requestFrom((uint8_t)MPU9250_SLAVE_ADDRESS, (uint8_t)14) != 14) {
+    return;  // keep the last good values rather than log garbage
+  }
   for (uint8_t i = 0; i < 14 && Wire.available(); i++) {
     buf[i] = Wire.read();
   }
