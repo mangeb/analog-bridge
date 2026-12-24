@@ -242,7 +242,7 @@ static void taskSensors(void *pvParameters) {
 }
 
 //----------------------------------------------------------------
-// FreeRTOS Task: WebSocket Broadcast (Core 0, 5Hz)
+// FreeRTOS Task: WebSocket Broadcast (Core 0, every WS_BROADCAST_MS)
 //----------------------------------------------------------------
 static void taskWebSocket(void *pvParameters) {
   TickType_t lastWake = xTaskGetTickCount();

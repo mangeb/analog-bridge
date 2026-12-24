@@ -3,7 +3,7 @@
  *
  *  WiFi AP mode by default. ESPAsyncWebServer serves:
  *    GET /     → gzipped dashboard HTML (from web_data.h)
- *    WS  /ws   → real-time sensor JSON at 5Hz
+ *    WS  /ws   → real-time sensor JSON every WS_BROADCAST_MS
  *    GET /api/logs            → logs on the SD card, as JSON
  *    GET /api/log?name=X.csv  → one log, as a download
  */

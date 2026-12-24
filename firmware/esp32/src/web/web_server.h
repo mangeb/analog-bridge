@@ -3,7 +3,7 @@
  *
  *  WiFi AP + ESPAsyncWebServer + WebSocket for live monitoring.
  *  Serves gzipped dashboard HTML from PROGMEM, broadcasts sensor
- *  data as JSON over WebSocket at 5Hz.
+ *  data as JSON over WebSocket every WS_BROADCAST_MS.
  */
 #ifndef AB_WEB_SERVER_H
 #define AB_WEB_SERVER_H
@@ -14,7 +14,7 @@
 void webInit();
 
 // Broadcast sensor data to all connected WebSocket clients.
-// Call at WS_BROADCAST_MS interval (5Hz).
+// Call every WS_BROADCAST_MS.
 void webBroadcast(const SensorData &data, bool isRecording,
                   const char* filename, unsigned long rowCount,
                   float duration, uint16_t keyframeCount,

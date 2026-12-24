@@ -1,245 +1,308 @@
 /**
- *  Analog Bridge — Live Dashboard WebSocket Client
+ *  Analog Bridge — Live Dash
  *
- *  Connects to ws://<host>/ws, receives JSON at 5Hz,
- *  updates all gauge elements and the G-force canvas.
+ *  Connects to ws://<host>/ws and shows each JSON frame from the logger
+ *  (webBroadcast() in web_server.cpp).
  *
- *  When the connection drops, the readings go blank and it keeps trying to
- *  reconnect. Demo data (simulated Potrero Hill → Portola Valley route) only
- *  runs when asked for with ?demo, or when opened as a standalone file, and
- *  shows a banner the whole time.
+ *  When data stops, the readings go blank and it keeps trying to reconnect.
+ *  Demo data (simulated Potrero Hill → Portola Valley route) only runs when
+ *  asked for with ?demo, or when opened as a standalone file, and shows a
+ *  banner the whole time.
  */
-
 import { startDemo } from './demo.js';
+import { FIELDS, limits, save, nudge, resetLimits } from './limits.js';
+import { setRpm, testLamps, draw as drawTach } from './tach.js';
+import { logsState, logsOpen } from './logs.js';
+import { addG, drawG, resetG } from './gmeter.js';
+import { check, hideWarning, oilLimit, isRunning } from './warnings.js';
 
-// DOM element cache
-const el = {
-  wsDot:    document.getElementById('ws-dot'),
-  wsStatus: document.getElementById('ws-status'),
-  demoBanner: document.getElementById('demo-banner'),
-  recBadge: document.getElementById('rec-badge'),
-  gpsSats:  document.getElementById('gps-sats'),
-  heap:     document.getElementById('heap'),
-  // AFR
-  afrCard:  document.getElementById('afr-card'),
-  afrAvg:   document.getElementById('afr-avg-val'),
-  afr1:     document.getElementById('afr1-val'),
-  afr2:     document.getElementById('afr2-val'),
-  // Engine vitals
-  oilCard:  document.getElementById('oil-card'),
-  oil:      document.getElementById('oil-val'),
-  cltCard:  document.getElementById('clt-card'),
-  clt:      document.getElementById('clt-val'),
-  cltC:     document.getElementById('clt-c-val'),
-  // Engine speed + vacuum, road speed
-  rpm:      document.getElementById('rpm-val'),
-  vss:      document.getElementById('vss-val'),
-  gpsSpd:   document.getElementById('gps-spd-val'),
-  map:      document.getElementById('map-val'),
-  // G-force
-  gCanvas:  document.getElementById('g-canvas'),
-  gLat:     document.getElementById('g-lat'),
-  gFwd:     document.getElementById('g-fwd'),
-  // IMU detail
-  ax: document.getElementById('imu-ax'), ay: document.getElementById('imu-ay'), az: document.getElementById('imu-az'),
-  gx: document.getElementById('imu-gx'), gy: document.getElementById('imu-gy'), gz: document.getElementById('imu-gz'),
-  mx: document.getElementById('imu-mx'), my: document.getElementById('imu-my'), mz: document.getElementById('imu-mz'),
-  tmp: document.getElementById('imu-tmp'),
-  // Recording
-  recInfo:  document.getElementById('rec-info'),
-  recFile:  document.getElementById('rec-file'),
-  recRows:  document.getElementById('rec-rows'),
-  recDur:   document.getElementById('rec-dur'),
-  recKf:    document.getElementById('rec-kf'),
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
 };
-
-const gCtx = el.gCanvas.getContext('2d');
+const known = v => typeof v === 'number' && Number.isFinite(v);
+const fmt = (v, digits = 0) => (known(v) ? v.toFixed(digits) : '--');
 
 //----------------------------------------------------------------
-// AFR color coding
+// Gauge tiles
 //----------------------------------------------------------------
-function afrClass(val) {
-  if (val <= 0) return 'afr-stoich';
-  if (val < 12.0) return 'afr-rich';
-  if (val <= 13.5) return 'afr-target';
-  if (val <= 15.0) return 'afr-stoich';
-  return 'afr-lean';
+const TILES = [
+  // id, label, unit, decimals, bar from, bar to
+  ['oil', 'Oil pressure', 'psi', 0, 0, 80],
+  ['temp', 'Oil temp', '°F', 0, 120, 280],
+  ['afr1', 'AFR 1', '', 1, 10, 18],
+  ['afr2', 'AFR 2', '', 1, 10, 18],
+  ['vac', 'Vacuum', 'inHg', 1, 0, 25],
+  ['volt', 'Battery', 'V', 1, 10, 16],
+];
+const tiles = {};
+for (const [id, label, unit, digits, from, to] of TILES) {
+  const value = make('b', { textContent: '--' }), fill = make('i'), tick = make('u', { hidden: true });
+  const box = make('section', { id, className: 'tile' + (['oil', 'afr1', 'vac'].includes(id) ? ' left' : '') },
+    make('h2', { textContent: label }), make('p', {}, value, ' ' + unit), make('div', { className: 'bar' }, fill, tick));
+  box.style.gridArea = id;
+  $('view-drive').append(box);
+  const percent = v => Math.min(100, Math.max(0, (v - from) / (to - from) * 100));
+  tiles[id] = {
+    box,
+    show(v) { value.textContent = fmt(v, digits); fill.style.width = known(v) ? percent(v) + '%' : 0; },
+    limit(v) { tick.hidden = false; tick.style.left = percent(v) + '%'; },
+  };
+}
+
+function showLimitTicks(rpm) {
+  tiles.oil.limit(oilLimit(rpm));
+  tiles.temp.limit(limits.temp);
+  tiles.afr1.limit(limits.lean);
+  tiles.afr2.limit(limits.lean);
+  tiles.volt.limit(limits.volts);
 }
 
 //----------------------------------------------------------------
-// Oil temp color coding. The JSON key is still "clt" (and the CSV column
-// "coolant"), but the sender is the MTX-D oil gauge's, which reads 120-280 F.
+// Centre: speed, or speed made small beside a warning or message
 //----------------------------------------------------------------
-const OIL_TEMP_ALARM_F = 260;
-
-function cltClass(val) {
-  if (val >= OIL_TEMP_ALARM_F) return 'clt-hot';
-  if (val >= 240) return 'clt-warm';
-  if (val >= 180) return 'clt-normal';
-  return 'clt-cold';
+let view = 'drive', plateKey = null;
+function showPlate(plate, info = false) {
+  if (!info && plate && plate.key !== plateKey && view !== 'drive') openView('drive'); // a new warning
+  plateKey = info ? null : plate?.key ?? null;
+  $('plate').hidden = !plate;
+  $('speed').classList.toggle('warned', !!plate);
+  if (!plate) return;
+  $('plate').classList.toggle('info', info);
+  $('plate-title').textContent = plate.title;
+  $('plate-text').textContent = plate.text;
 }
-
-//----------------------------------------------------------------
-// G-force canvas drawing
-//----------------------------------------------------------------
-function drawGForce(ax, ay) {
-  const w = el.gCanvas.width;
-  const h = el.gCanvas.height;
-  const cx = w / 2;
-  const cy = h / 2;
-  const scale = w / 4; // 2g full scale
-
-  gCtx.clearRect(0, 0, w, h);
-
-  // Background grid
-  gCtx.strokeStyle = '#1e293b';
-  gCtx.lineWidth = 1;
-
-  // Crosshair
-  gCtx.beginPath();
-  gCtx.moveTo(cx, 0); gCtx.lineTo(cx, h);
-  gCtx.moveTo(0, cy); gCtx.lineTo(w, cy);
-  gCtx.stroke();
-
-  // 1g circle
-  gCtx.beginPath();
-  gCtx.arc(cx, cy, scale, 0, Math.PI * 2);
-  gCtx.stroke();
-
-  // G dot (lateral = right on screen, forward = up on screen)
-  const dotX = cx + ay * scale;  // ay = lateral (right positive)
-  const dotY = cy - ax * scale;  // ax = forward (up positive)
-
-  // Trail shadow
-  gCtx.fillStyle = 'rgba(79, 195, 247, 0.15)';
-  gCtx.beginPath();
-  gCtx.arc(dotX, dotY, 8, 0, Math.PI * 2);
-  gCtx.fill();
-
-  // Dot
-  gCtx.fillStyle = '#4fc3f7';
-  gCtx.beginPath();
-  gCtx.arc(dotX, dotY, 4, 0, Math.PI * 2);
-  gCtx.fill();
-}
-
-//----------------------------------------------------------------
-// Update UI from JSON frame
-//----------------------------------------------------------------
-function update(d) {
-  updateEngine(d.eng);
-
-  // Speed — GPS is primary (big), VSS is secondary (small)
-  el.gpsSpd.textContent = d.gps.stale ? '--' : d.gps.spd.toFixed(0);
-
-  // GPS
-  el.gpsSats.textContent = d.gps.sat + ' sat' + (d.gps.stale ? '!' : '');
-  el.gpsSats.className = d.gps.stale ? 'text-red-400' : 'text-slate-500';
-
-  // G-force
-  drawGForce(d.imu.ax, d.imu.ay);
-  el.gLat.textContent = d.imu.ay.toFixed(2);
-  el.gFwd.textContent = d.imu.ax.toFixed(2);
-
-  // IMU detail
-  el.ax.textContent = d.imu.ax.toFixed(2);
-  el.ay.textContent = d.imu.ay.toFixed(2);
-  el.az.textContent = d.imu.az.toFixed(2);
-  el.gx.textContent = d.imu.gx.toFixed(1);
-  el.gy.textContent = d.imu.gy.toFixed(1);
-  el.gz.textContent = d.imu.gz.toFixed(1);
-  el.mx.textContent = d.imu.mx.toFixed(0);
-  el.my.textContent = d.imu.my.toFixed(0);
-  el.mz.textContent = d.imu.mz.toFixed(0);
-  el.tmp.textContent = d.imu.tmp.toFixed(1);
-
-  // Recording
-  if (d.rec.on) {
-    el.recBadge.classList.remove('hidden');
-    el.recInfo.classList.remove('hidden');
-    el.recFile.textContent = d.rec.file;
-    el.recRows.textContent = d.rec.rows;
-    el.recDur.textContent = d.rec.dur.toFixed(1);
-    el.recKf.textContent = d.rec.kf;
-  } else {
-    el.recBadge.classList.add('hidden');
-    el.recInfo.classList.add('hidden');
-  }
-}
-
-//----------------------------------------------------------------
-// Gauge readings. eng.stale means nothing valid has come from the gauges for
-// a moment, so the last values are old and must not look current.
-//----------------------------------------------------------------
-function updateEngine(eng) {
-  if (eng.stale) {
-    for (const e of [el.afrAvg, el.afr1, el.afr2, el.oil, el.clt, el.cltC, el.rpm, el.map, el.vss]) {
-      e.textContent = '--';
-    }
-    el.afrAvg.className = 'gauge-value afr-stoich';
-    el.oil.className = 'gauge-value';
-    el.clt.className = 'gauge-value clt-cold';
-    for (const c of [el.afrCard, el.oilCard, el.cltCard]) c.classList.remove('alarm-active');
-    return;
-  }
-
-  // AFR — combined average is the big number, banks are smaller
-  const afr1 = eng.afr;
-  const afr2 = eng.afr1;
-  const hasAfr1 = afr1 > 0;
-  const hasAfr2 = afr2 > 0;
-  let afrAvg = 0;
-  if (hasAfr1 && hasAfr2) afrAvg = (afr1 + afr2) / 2;
-  else if (hasAfr1) afrAvg = afr1;
-  else if (hasAfr2) afrAvg = afr2;
-
-  const afrNoData = afrAvg <= 0;
-  const afrLean = afrAvg > 14.7;
-  const afrAlarm = afrNoData || afrLean;
-  el.afrAvg.textContent = afrNoData ? '--' : afrAvg.toFixed(1);
-  el.afrAvg.className = 'gauge-value ' + (afrNoData ? 'warn-oil' : afrClass(afrAvg));
-  el.afrCard.classList.toggle('alarm-active', afrAlarm);
-  el.afr1.textContent = hasAfr1 ? afr1.toFixed(1) : '--';
-  el.afr2.textContent = hasAfr2 ? afr2.toFixed(1) : '--';
-
-  // Oil pressure — alarm if under 5 psi (including 0 = engine off)
-  const oilVal = eng.oil;
-  el.oil.textContent = Math.round(oilVal);
-  const oilAlarm = oilVal < 5;
-  el.oil.className = 'gauge-value' + (oilAlarm ? ' warn-oil' : '');
-  el.oilCard.classList.toggle('alarm-active', oilAlarm);
-
-  // Oil temperature — color gradient + alarm
-  const cltVal = eng.clt;
-  el.clt.textContent = cltVal > 0 ? Math.round(cltVal) : '--';
-  const cltAlarm = cltVal >= OIL_TEMP_ALARM_F;
-  el.clt.className = 'gauge-value ' + (cltVal > 0 ? cltClass(cltVal) : 'clt-cold');
-  el.cltC.textContent = cltVal > 0 ? Math.round((cltVal - 32) * 5 / 9) : '--';
-  el.cltCard.classList.toggle('alarm-active', cltAlarm);
-
-  el.rpm.textContent = eng.rpm !== undefined ? Math.round(eng.rpm) : '--';
-  el.map.textContent = eng.map !== undefined ? eng.map.toFixed(1) : '--';
-  el.vss.textContent = eng.vss > 0 ? eng.vss.toFixed(0) : '0';
-}
-
-//----------------------------------------------------------------
-// Serial command buttons — send single-char over WebSocket
-//----------------------------------------------------------------
-document.querySelectorAll('.cmd-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const cmd = btn.dataset.cmd;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(cmd);
-      // Brief visual feedback
-      btn.classList.add('!bg-sky-900');
-      setTimeout(() => btn.classList.remove('!bg-sky-900'), 200);
-    } else {
-      // Flash red if not connected
-      btn.classList.add('!bg-red-900');
-      setTimeout(() => btn.classList.remove('!bg-red-900'), 300);
-    }
-  });
+$('plate').addEventListener('click', () => {
+  if (!plateKey) return;
+  hideWarning(plateKey);
+  showPlate(null);
 });
+
+//----------------------------------------------------------------
+// Peaks, kept until reset or until the page is reloaded
+//----------------------------------------------------------------
+const PEAKS = [
+  // key, label, unit, decimals, compare
+  ['rpm', () => 'Highest rpm', '', 0, Math.max],
+  ['spd', () => 'Top speed', 'mph', 0, Math.max],
+  ['temp', () => 'Hottest oil', '°F', 0, Math.max],
+  ['oil', () => `Lowest oil above ${limits.oilRpm} rpm`, 'psi', 0, Math.min],
+  ['lean', () => 'Leanest AFR under load', '', 1, Math.max],
+];
+let peaks = {};
+const peakCells = {};
+for (const [key] of PEAKS) {
+  peakCells[key] = [make('dt'), make('dd')];
+  $('peaks').append(make('div', {}, ...peakCells[key]));
+}
+function peak(key, v) {
+  if (!known(v)) return;
+  const compare = PEAKS.find(p => p[0] === key)[4];
+  peaks[key] = key in peaks ? compare(peaks[key], v) : v;
+}
+function showPeaks() {
+  for (const [key, label, unit, digits] of PEAKS) {
+    peakCells[key][0].textContent = label();
+    peakCells[key][1].textContent = `${fmt(peaks[key], digits)} ${unit}`;
+  }
+}
+$('peaks-reset').addEventListener('click', () => { peaks = {}; resetG(); drawG(); showPeaks(); });
+
+//----------------------------------------------------------------
+// One frame from the logger, or null when there is no current data
+//----------------------------------------------------------------
+const IMU = [['ax', 'Accel X', 2], ['ay', 'Accel Y', 2], ['az', 'Accel Z', 2], ['gx', 'Gyro X', 1], ['gy', 'Gyro Y', 1],
+  ['gz', 'Gyro Z', 1], ['mx', 'Mag X', 0], ['my', 'Mag Y', 0], ['mz', 'Mag Z', 0], ['tmp', 'Temp °C', 1]];
+const imuCells = IMU.map(([, label]) => {
+  const value = make('b', { textContent: '--' });
+  $('imu').append(make('span', {}, label + ' ', value));
+  return value;
+});
+
+let recording = null, digitsAt = 0;
+
+function update(d) {
+  const eng = d && !d.eng.stale ? d.eng : null;
+  const gps = d && !d.gps.stale ? d.gps : null;
+  const imu = d?.imu;
+  const afr = eng ? [eng.afr, eng.afr1] : [];
+  const r = {
+    stale: !eng, rpm: eng?.rpm, oil: eng?.oil, temp: eng?.clt, afr, volts: d?.ign,
+    vac: eng ? Math.max(0, -eng.map) : undefined, // the logger sends vacuum as negative
+  };
+
+  setRpm(known(r.rpm) ? r.rpm : null);
+  const now = performance.now();
+  if (!known(r.rpm) || now - digitsAt > 150) { // slower than the tach, to stay readable
+    digitsAt = now;
+    $('rpm').textContent = known(r.rpm) ? Math.round(r.rpm / 10) * 10 : '--';
+  }
+  $('spd').textContent = fmt(gps?.spd);
+  tiles.oil.show(r.oil);
+  tiles.temp.show(r.temp > 0 ? r.temp : undefined);
+  tiles.afr1.show(afr[0] > 0 ? afr[0] : undefined);
+  tiles.afr2.show(afr[1] > 0 ? afr[1] : undefined);
+  tiles.vac.show(r.vac);
+  tiles.volt.show(r.volts);
+  showLimitTicks(r.rpm);
+
+  const result = check(r, now);
+  for (const id in tiles) {
+    tiles[id].box.classList.toggle('bad', result.tiles[id] === 'bad');
+    tiles[id].box.classList.toggle('near', result.tiles[id] === 'near');
+  }
+  if (!d) showPlate({ title: 'No data', text: 'Trying to reach the logger' }, true);
+  else if (!eng) showPlate({ title: 'Gauges silent', text: 'Nothing from the gauge chain' }, true);
+  else showPlate(result.plate);
+
+  $('gps').textContent = !d ? 'GPS --' : gps ? `GPS ${gps.sat} sats` : 'No GPS fix';
+  $('gps').classList.toggle('bad', !!d && !gps);
+
+  if (d) {
+    peak('rpm', r.rpm);
+    peak('spd', gps?.spd);
+    peak('temp', r.temp);
+    if (r.rpm >= limits.oilRpm) peak('oil', r.oil);
+    if (isRunning(r.rpm) && r.vac < limits.load) for (const a of afr) if (a > 0) peak('lean', a);
+  }
+  addG(imu?.ax, imu?.ay);
+  if (view === 'peaks') {
+    drawG();
+    $('g-lat').textContent = fmt(imu && Math.abs(imu.ay), 2);
+    $('g-fwd').textContent = fmt(imu?.ax, 2);
+    showPeaks();
+  }
+  if (view === 'setup') IMU.forEach(([key, , digits], i) => { imuCells[i].textContent = fmt(imu?.[key], digits); });
+  showRecording(d?.rec);
+}
+
+//----------------------------------------------------------------
+// Recording. The button follows what the logger reports, not the tap.
+//----------------------------------------------------------------
+let waiting = null; // { on, timer } after a tap, until the logger reports it
+
+function showRecording(rec) {
+  recording = rec ? rec.on : null;
+  if (waiting && recording === waiting.on) { clearTimeout(waiting.timer); waiting = null; }
+  $('rec').classList.toggle('on', recording === true);
+  if (recording !== null && !$('rec').classList.contains('failed')) {
+    const s = Math.floor(rec.dur);
+    $('rec-label').textContent = waiting ? (waiting.on ? 'Starting' : 'Stopping')
+      : recording ? `Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Start';
+  } else if (recording === null) $('rec-label').textContent = 'Start';
+  $('mark').hidden = recording !== true;
+  $('open-logs').hidden = recording === true;
+  logsState(recording);
+  $('rec-info').textContent = recording === null ? 'Not connected'
+    : recording ? `${rec.file}, ${rec.rows} rows, ${rec.kf} keyframes` : 'Not recording';
+}
+
+function flash(button, cls) {
+  button.classList.add(cls);
+  setTimeout(() => button.classList.remove(cls), cls === 'failed' ? 2000 : 400);
+}
+
+function send(cmd, button) {
+  const ok = !!ws && ws.readyState === WebSocket.OPEN;
+  if (ok) ws.send(cmd);
+  if (button) flash(button, ok ? 'sent' : 'failed');
+  return ok;
+}
+
+$('rec').addEventListener('click', () => {
+  if (waiting) return;
+  const on = recording !== true;
+  if (recording === null || !send(on ? 'r' : 's')) { flash($('rec'), 'failed'); return; }
+  waiting = { on, timer: setTimeout(() => {
+    waiting = null;
+    $('rec-label').textContent = on ? 'Did not start' : 'Did not stop';
+    flash($('rec'), 'failed');
+  }, 3000) };
+});
+$('mark').addEventListener('click', () => send('k', $('mark')));
+
+//----------------------------------------------------------------
+// Views
+//----------------------------------------------------------------
+let lastFrame = null;
+function openView(name) {
+  view = name;
+  for (const v of ['drive', 'peaks', 'logs', 'setup']) $('view-' + v).hidden = v !== name;
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
+  $('open-logs').setAttribute('aria-pressed', name === 'logs');
+  logsOpen(name === 'logs');
+}
+function showView(name) {
+  openView(name);
+  if (name === 'setup') showLimits();
+  update(lastFrame);
+}
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+$('open-logs').addEventListener('click', () => showView('logs'));
+$('unset').addEventListener('click', () => showView('setup'));
+
+//----------------------------------------------------------------
+// Setup
+//----------------------------------------------------------------
+const outputs = {};
+for (const [key, label, unit] of FIELDS) {
+  outputs[key] = make('output');
+  const button = (text, name, direction) => {
+    const b = make('button', { type: 'button', textContent: text, ariaLabel: `${name} ${label}` });
+    b.addEventListener('click', () => { nudge(key, direction); showLimits(); });
+    return b;
+  };
+  $('limits').append(make('div', { className: 'limit' }, make('span', { textContent: `${label} (${unit})` }),
+    button('−', 'Lower', -1), outputs[key], button('+', 'Raise', 1)));
+}
+function showLimits() {
+  for (const [key, , , , , , , digits] of FIELDS) outputs[key].textContent = limits[key].toFixed(digits);
+  $('unset').hidden = limits.set;
+  $('limits-ok').hidden = limits.set;
+  $('limits-ok').classList.toggle('need', !limits.set);
+  $('limits-note').classList.toggle('unset', !limits.set);
+  $('limits-note').textContent = limits.set ? 'These are the limits you set.'
+    : 'These started as placeholders, not limits for your engine. Set each one, then tap Use these limits.';
+  document.documentElement.dataset.mode = limits.mode;
+  for (const m of ['night', 'day']) $('mode-' + m).setAttribute('aria-pressed', limits.mode === m);
+  drawTach();
+}
+$('limits-ok').addEventListener('click', () => { limits.set = true; save(); showLimits(); });
+$('limits-reset').addEventListener('click', () => { resetLimits(); showLimits(); });
+$('lamp').addEventListener('click', () => {
+  $('lamp').textContent = 'Testing';
+  testLamps(() => { $('lamp').textContent = 'Test shift light'; });
+});
+for (const m of ['night', 'day']) $('mode-' + m).addEventListener('click', () => { limits.mode = m; save(); showLimits(); });
+
+const COMMANDS = [['v', 'System status'], ['p', 'Snapshot'], ['d', 'Debug stream'], ['i', 'Gauge chain check'], ['g', 'Set up GPS again'],
+  ['w', 'WiFi status'], ['c', 'Calibrate accelerometer'], ['m', 'Calibrate compass'], ['C', 'Show calibration'], ['E', 'Erase calibration']];
+for (const [cmd, label] of COMMANDS) {
+  const b = make('button', { type: 'button', textContent: label });
+  let armed = cmd !== 'E'; // erasing takes a second tap
+  b.addEventListener('click', () => {
+    if (!armed) {
+      armed = true;
+      b.textContent = 'Tap again to erase';
+      setTimeout(() => { armed = false; b.textContent = label; }, 3000);
+      return;
+    }
+    send(cmd, b);
+  });
+  $('service').append(b);
+}
+
+// Browsers only allow this on https pages, so not on the logger's own WiFi
+// address. Then the note in Setup stays.
+async function stayAwake() {
+  try { await navigator.wakeLock.request('screen'); $('wake-note').hidden = true; } catch { /* note stays */ }
+}
+if (navigator.wakeLock) {
+  stayAwake();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
+}
 
 //----------------------------------------------------------------
 // WebSocket connection with auto-reconnect
@@ -247,39 +310,36 @@ document.querySelectorAll('.cmd-btn').forEach(btn => {
 let ws = null;
 let lastFrameMs = 0;
 const RECONNECT_MS = 2000;
-const NO_DATA_MS = 3000; // 15 missed frames: treat the link as dead
+const BLANK_MS = 1000;   // old readings must not look current
+const NO_DATA_MS = 3000; // treat the link as dead
 
-function setStatus(dot, text) {
-  el.wsDot.className = `w-2 h-2 rounded-full ${dot} transition-colors`;
-  el.wsStatus.textContent = text;
+function setStatus(cls, text) {
+  $('link').className = cls;
+  $('link-text').textContent = text;
+}
+
+function receive(d) {
+  lastFrame = d;
+  lastFrameMs = Date.now();
+  update(d);
 }
 
 // Nothing on screen may look live while no data is coming in
-function blankReadings() {
-  updateEngine({ stale: true });
-  el.gpsSpd.textContent = '--';
-  el.gpsSats.textContent = '-- sat';
-  for (const e of [el.gLat, el.gFwd, el.ax, el.ay, el.az, el.gx, el.gy, el.gz, el.mx, el.my, el.mz, el.tmp]) {
-    e.textContent = '--';
-  }
-  drawGForce(0, 0);
-  el.recBadge.classList.add('hidden');
-  el.recInfo.classList.add('hidden');
+function blank() {
+  lastFrame = null;
+  update(null);
 }
 
 function connect() {
   const sock = new WebSocket(`ws://${location.host}/ws`);
   ws = sock;
 
-  sock.onopen = () => {
-    lastFrameMs = Date.now();
-    setStatus('bg-green-500', 'Connected');
-  };
+  sock.onopen = () => { lastFrameMs = Date.now(); };
 
   sock.onclose = () => {
     if (ws !== sock) return; // already given up on
-    setStatus('bg-red-500', 'No connection to logger, retrying');
-    blankReadings();
+    setStatus('', 'No connection, retrying');
+    blank();
     setTimeout(connect, RECONNECT_MS);
   };
 
@@ -295,27 +355,32 @@ function connect() {
     } catch (e) {
       return; // Ignore parse errors
     }
-    lastFrameMs = Date.now();
-    update(d);
+    setStatus('ok', 'Connected');
+    receive(d);
   };
 }
 
 // A phone that walks out of range can keep a dead socket "open" for minutes,
 // and closing it can hang as long, so drop it and start a new one.
 function checkLink() {
-  if (ws.readyState !== WebSocket.OPEN || Date.now() - lastFrameMs <= NO_DATA_MS) return;
+  const quiet = Date.now() - lastFrameMs;
+  if (ws.readyState !== WebSocket.OPEN || quiet <= BLANK_MS) return;
+  if (lastFrame) { setStatus('', 'No data, waiting'); blank(); }
+  if (quiet <= NO_DATA_MS) return;
   const dead = ws;
-  setStatus('bg-red-500', 'No data from logger, retrying');
-  blankReadings();
+  setStatus('', 'No data, retrying');
   connect();
   dead.close();
 }
 
+showLimits();
+showPeaks();
+update(null);
 if (location.protocol === 'file:' || new URLSearchParams(location.search).has('demo')) {
-  setStatus('bg-amber-500', 'Demo');
-  el.demoBanner.classList.remove('hidden');
-  startDemo(update);
+  setStatus('demo', 'Demo');
+  $('demo-banner').hidden = false;
+  startDemo(receive);
 } else {
   connect();
-  setInterval(checkLink, 1000);
+  setInterval(checkLink, 250);
 }
