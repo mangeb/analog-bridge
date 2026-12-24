@@ -678,7 +678,7 @@ const EngineSound = (() => {
     [[92, 176, 415], [99, 188, 450]].forEach((f, i) => {
       const lp = F('lowpass', 900, .6); tone.push(lp);
       const first = F('highpass', 32, .7); split.connect(first, i);
-      chain(first, F('peaking', f[0], 1.6, 9), F('peaking', f[1], 1.8, 6), F('peaking', f[2], 1.4, 5), F('highshelf', 650, .7, 8), lp);   // the shelf keeps it audible on phone speakers
+      chain(first, F('peaking', f[0], 1.6, 6), F('peaking', f[1], 1.8, 6), F('peaking', f[2], 1.4, 5), F('highshelf', 420, .7, 15), lp);   // the shelf keeps it audible on phone speakers
       const cross = ctx.createDelay(.05); cross.delayTime.value = .0035; const c = G(.38);
       lp.connect(join, 0, i); chain(lp, cross, c).connect(join, 0, 1 - i);
     });
@@ -700,7 +700,7 @@ const EngineSound = (() => {
         const load = vac === vac && vac !== undefined ? Math.max(0, Math.min(1, 1 - vac / 17)) : .4, high = Math.min(1, Math.max(0, (rpm - 900) / 1100)), rev = Math.min(1, rpm / 6000);
         for (const s of src) to(s.playbackRate, rpm / REF);
         to(lopey.gain, (1 - high) * .9); to(clean.gain, .25 + high * .75);
-        for (const f of tone) to(f.frequency, 480 + 1500 * load * load + 1700 * rev * (.35 + .65 * load));
+        for (const f of tone) to(f.frequency, 1100 + 1500 * load * load + 1700 * rev * (.35 + .65 * load));
         to(drive.gain, .55 + 1.1 * load + .5 * rev); to(body.gain, .34 + .42 * load + .2 * rev);
         to(air.gain, .16 * load * load * (.3 + rev)); to(intake.frequency, 260 + 520 * rev);
         if (vac > 17 && rpm > 1900 && t > nextPop) {
