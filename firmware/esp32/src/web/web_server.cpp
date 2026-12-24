@@ -4,10 +4,13 @@
  *  WiFi AP mode by default. ESPAsyncWebServer serves:
  *    GET /     → gzipped dashboard HTML (from web_data.h)
  *    WS  /ws   → real-time sensor JSON at 5Hz
+ *    GET /api/logs            → logs on the SD card, as JSON
+ *    GET /api/log?name=X.csv  → one log, as a download
  */
 #include "web_server.h"
 #include "config.h"
 #include "ui/serial_cmd.h"
+#include "logging/log_files.h"
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <ESPmDNS.h>
@@ -45,6 +48,48 @@ static void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client,
     }
     default:
       break;
+  }
+}
+
+//----------------------------------------------------------------
+// Log list and downloads. The logger task reads the card, see log_files.h
+//----------------------------------------------------------------
+class LogResponse : public AsyncAbstractResponse {
+ public:
+  // `name` is null for the list, whose length isn't known in advance
+  LogResponse(const char *name, uint32_t size) {
+    _code = 200;
+    _contentType = name ? "text/csv" : "application/json";
+    _contentLength = name ? size : 0;
+    _sendContentLength = name != nullptr;
+    _chunked = name == nullptr;
+    addHeader("Cache-Control", "no-store");
+    if (name) {
+      String how = String("attachment; filename=\"") + name + "\"";
+      addHeader("Content-Disposition", how.c_str());
+    }
+  }
+  ~LogResponse() { logFilesClose(); }
+
+  // When false the server drops the connection. The phone then sees a failed
+  // download, not a short file that looks complete.
+  bool _sourceValid() const override { return !logFilesAborted(); }
+
+  size_t _fillBuffer(uint8_t *buf, size_t len) override {
+    bool wait = false;
+    size_t n = logFilesRead(buf, len, wait);
+    return wait ? RESPONSE_TRY_AGAIN : n;
+  }
+};
+
+static void sendLog(AsyncWebServerRequest *request, const char *name) {
+  uint32_t size = 0;
+  switch (logFilesOpen(name, size)) {
+    case LF_OK:        request->send(new LogResponse(name, size)); break;
+    case LF_RECORDING: request->send(409, "text/plain", "Stop recording first"); break;
+    case LF_BUSY:      request->send(503, "text/plain", "Another download is running"); break;
+    case LF_NO_CARD:   request->send(500, "text/plain", "No SD card"); break;
+    case LF_NOT_FOUND: request->send(404, "text/plain", "No such log"); break;
   }
 }
 
@@ -89,6 +134,14 @@ void webInit() {
       "{\"fw\":\"%s\",\"heap\":%d,\"uptime\":%lu,\"clients\":%d}",
       FW_VERSION, ESP.getFreeHeap(), millis() / 1000, ws.count());
     request->send(200, "application/json", json);
+  });
+
+  server.on("/api/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
+    sendLog(request, nullptr);
+  });
+  server.on("/api/log", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (request->hasParam("name")) sendLog(request, request->getParam("name")->value().c_str());
+    else request->send(400, "text/plain", "Which log?");
   });
 
   // WebSocket

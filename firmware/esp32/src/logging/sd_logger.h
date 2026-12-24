@@ -12,6 +12,9 @@
 // Initialize SPI and SD card hardware.
 void sdInit();
 
+// Mount the card, again if it was mounted before, in case it was swapped.
+bool sdMount();
+
 // Open a new log file. Returns true if successful.
 bool sdOpenLogFile(const char* filenameBase, const char* dateStr);
 

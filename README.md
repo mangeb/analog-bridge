@@ -30,7 +30,7 @@ Evolved from the **CarDuino** project (2020-2021). Bridges analog engine sensors
 | Target | Status | Notes |
 |--------|--------|-------|
 | Arduino (Uno/Mega) | Active — running in car | Original CarDuino platform |
-| ESP32-S3 | 2.1.0, emulator only | WiFi dashboard. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
+| ESP32-S3 | 2.2.0, emulator only | WiFi dashboard. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
 
 ## Log Format
 
@@ -81,10 +81,12 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
 
-### ESP32-S3 firmware 2.1.0
+### ESP32-S3 firmware 2.2.0
 
 For the V2 wiring. Same log columns, gauge order and GPS fallback as the Mega. Connect to the `AnalogBridge-XXXX` WiFi network and open http://192.168.4.1/. The password is `WIFI_AP_PASSWORD` in `config.h`.
 
+- Logs can be listed and downloaded over WiFi: `/api/logs` and `/api/log?name=X.csv`. The ESP32 must be powered, so leave the key on. Neither works while recording, and starting a recording cuts a download off.
+- 2.2.0 moved to newer web libraries, because AsyncTCP 3.3.2 crashed in the emulator when a phone hung up partway through a download.
 - 2.0.0 could not record or start WiFi: log paths lacked the leading slash, and the password was one character too short.
 - Ignition sense on GPIO6 closes the log when the key goes off. If power returns before the ESP32 dies, it carries on in a new file.
 - The dashboard's buttons work, and readings go blank when data stops. Demo data needs `?demo`.
