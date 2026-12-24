@@ -91,7 +91,7 @@ New phone dash, upright or sideways: shift light across the top, tach band, larg
 - Logs page: lists the logs on the SD card and downloads them. Its button takes the place of Keyframe while not recording, because the card can't do both. Keep the key on during a download.
 - Readings go blank after 1 second without data. It was 3.
 - The page can't keep the phone awake: browsers only allow that over https. Set Auto-Lock to Never.
-- Tested in Chromium with a simulated logger. The firmware changes are the send interval, the version and the page itself, and were not compiled for the ESP32 or run on hardware.
+- The page was tested in Chromium with a simulated logger. The firmware was built with Arduino core 2.0.17 and run in an emulator with simulated WiFi and SD card: recording, the live feed and downloads worked together. Nothing has run on hardware or an iPhone.
 
 ### ESP32-S3 firmware 2.2.0
 
