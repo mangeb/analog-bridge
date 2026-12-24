@@ -12,6 +12,7 @@
 #include "gps.h"
 #include "config.h"
 #include <TinyGPSPlus.h>
+#include <sys/time.h>
 #include <HardwareSerial.h>
 #include <time.h>
 
@@ -128,6 +129,8 @@ void gpsConfigure() {
 void gpsRequestReconfigure() { reconfigRequested = true; }
 bool gpsIsFast() { return atFastBaud; }
 
+static bool clockSet = false;
+
 bool gpsRead(SensorData &data) {
   if (reconfigRequested) {
     reconfigRequested = false;
@@ -160,7 +163,13 @@ bool gpsRead(SensorData &data) {
       t.tm_hour = gps.time.hour() + UTC_OFFSET;
       t.tm_min  = gps.time.minute();
       t.tm_sec  = gps.time.second();
-      mktime(&t);   // normalizes the fields. The ESP32's time zone is UTC
+      time_t local = mktime(&t);   // normalizes the fields. The ESP32's time zone is UTC
+      if (!clockSet) {
+        // Gives the log files real dates, in local time as cards expect
+        struct timeval tv = { local, 0 };
+        settimeofday(&tv, nullptr);
+        clockSet = true;
+      }
 
       char date[sizeof(dateBuf)], name[sizeof(filenameBuf)];
       strftime(date, sizeof(date), "%d/%m/%y %H:%M:%S", &t);

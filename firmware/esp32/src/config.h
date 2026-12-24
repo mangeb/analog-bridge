@@ -15,7 +15,7 @@
 //----------------------------------------------------------------
 // Firmware version
 //----------------------------------------------------------------
-#define FW_VERSION "2.2.0"
+#define FW_VERSION "2.3.0"
 
 //----------------------------------------------------------------
 // WiFi — Access Point mode
@@ -93,6 +93,10 @@ static_assert(sizeof(WIFI_AP_PASSWORD) - 1 >= 8, "WiFi password needs 8+ charact
 #define NOFIX_MSG_MS     5000    // GPS no-fix message rate limit (ms)
 #define SAMPLE_INTERVAL  80      // Main loop sample period (ms) = 12.5 Hz
 #define SD_MAX_ERRORS    3       // Auto-stop recording after this many failed writes in a row
+#define LOG_FILES_BUFFER   4096  // piece of a log read from the card at a time (bytes)
+#define LOG_FILES_NAME_MAX 40    // longest file name offered for download
+#define LOG_FILES_OPEN_MS  1500  // longest wait for the card to open a log
+#define LOG_FILES_READ_MS  250   // longest wait for the next piece before trying again
 #define WS_BROADCAST_MS  80      // WebSocket broadcast interval (ms) = 12.5 Hz, for the shift light
 
 //----------------------------------------------------------------

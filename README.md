@@ -30,7 +30,7 @@ Evolved from the **CarDuino** project (2020-2021). Bridges analog engine sensors
 | Target | Status | Notes |
 |--------|--------|-------|
 | Arduino (Uno/Mega) | Active — running in car | Original CarDuino platform |
-| ESP32-S3 | 2.2.0, dash tested in a browser only | WiFi dash. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
+| ESP32-S3 | 2.3.0, never run on hardware | WiFi dash and log downloads. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
 
 ## Log Format
 
@@ -81,21 +81,24 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
 
-### ESP32-S3 firmware 2.2.0
+### ESP32-S3 firmware 2.3.0
 
 New phone dash, upright or sideways: shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen.
 
 - **The shift point and warning limits are placeholders.** The dash says "Limits not set" until they are accepted in Setup. They are saved per phone, not in the logger.
 - Low oil has a second, higher limit above a set RPM. Lean only warns under load (low vacuum), because lean cruise and overrun are normal. A lost AFR reading under load also warns.
 - The logger now sends to the phone every 80 ms instead of 200, so the shift light sees every reading.
+- Logs page: lists the logs on the SD card and downloads them. Its button takes the place of Keyframe while not recording, because the card can't do both. Keep the key on during a download.
 - Readings go blank after 1 second without data. It was 3.
 - The page can't keep the phone awake: browsers only allow that over https. Set Auto-Lock to Never.
 - Tested in Chromium with a simulated logger. The firmware changes are the send interval, the version and the page itself, and were not compiled for the ESP32 or run on hardware.
 
-### ESP32-S3 firmware 2.1.0
+### ESP32-S3 firmware 2.2.0
 
 For the V2 wiring. Same log columns, gauge order and GPS fallback as the Mega. Connect to the `AnalogBridge-XXXX` WiFi network and open http://192.168.4.1/. The password is `WIFI_AP_PASSWORD` in `config.h`.
 
+- Logs can be listed and downloaded over WiFi: `/api/logs` and `/api/log?name=X.csv`. The ESP32 must be powered, so leave the key on. Neither works while recording, and starting a recording cuts a download off.
+- 2.2.0 moved to newer web libraries, because AsyncTCP 3.3.2 crashed in the emulator when a phone hung up partway through a download.
 - 2.0.0 could not record or start WiFi: log paths lacked the leading slash, and the password was one character too short.
 - Ignition sense on GPIO6 closes the log when the key goes off. If power returns before the ESP32 dies, it carries on in a new file.
 - The dashboard's buttons work, and readings go blank when data stops. Demo data needs `?demo`.

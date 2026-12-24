@@ -55,13 +55,15 @@ void sdInit() {
   Serial.println("INF: SD SPI initialized");
 }
 
-bool sdOpenLogFile(const char* filenameBase, const char* dateStr) {
-  // Remount every time, in case the card was swapped since the last recording
+bool sdMount() {
   SD.end();
-  if (!SD.begin(SD_CS_PIN)) {
-    Serial.println("ERR: SD card failed or not present");
-    return false;
-  }
+  if (SD.begin(SD_CS_PIN)) return true;
+  Serial.println("ERR: SD card failed or not present");
+  return false;
+}
+
+bool sdOpenLogFile(const char* filenameBase, const char* dateStr) {
+  if (!sdMount()) return false;
 
   // The ESP32 SD library only accepts paths that start with a slash
   char fname[sizeof(logFilename)];

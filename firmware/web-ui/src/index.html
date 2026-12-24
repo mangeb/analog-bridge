@@ -47,6 +47,13 @@
     </section>
   </main>
 
+  <main id="view-logs" class="view" hidden>
+    <h2>Logs on the SD card</h2>
+    <p id="logs-note" aria-live="polite"></p>
+    <ul id="logs"></ul>
+    <button id="logs-load" type="button">Refresh list</button>
+  </main>
+
   <main id="view-setup" class="view" hidden>
     <section>
       <h2>Shift light and warnings</h2>
@@ -85,7 +92,9 @@
 
   <footer>
     <button id="rec" type="button"><i></i><span id="rec-label">Start</span></button>
-    <button id="mark" type="button">Keyframe</button>
+    <!-- One slot: keyframes only work while recording, logs only when not -->
+    <button id="mark" type="button" hidden>Keyframe</button>
+    <button id="open-logs" type="button" aria-pressed="false">Logs</button>
     <nav>
       <button type="button" data-view="drive" aria-pressed="true">Drive</button>
       <button type="button" data-view="peaks" aria-pressed="false">Peaks</button>

@@ -22,6 +22,7 @@
 #include "sensors/isp2.h"
 #include "sensors/gps.h"
 #include "logging/sd_logger.h"
+#include "logging/log_files.h"
 #include "ui/serial_cmd.h"
 #include "ui/led.h"
 #include "ui/ignition.h"
@@ -55,7 +56,7 @@ static SensorData getSnapshot() {
 // Recording. The button, USB serial, dashboard and ignition only queue a
 // request. The logger task does all the work, so the file has one owner.
 //----------------------------------------------------------------
-enum RecRequest : uint8_t { REC_START, REC_STOP, REC_KEYFRAME, REC_POWER_OFF, REC_POWER_ON };
+enum RecRequest : uint8_t { REC_START, REC_STOP, REC_KEYFRAME, REC_POWER_OFF, REC_POWER_ON, REC_FILES };
 
 static QueueHandle_t recQueue = nullptr;
 static volatile bool isRecording = false;
@@ -69,12 +70,16 @@ static void request(RecRequest r) {
 static void requestStart()    { request(REC_START); }
 static void requestStop()     { request(REC_STOP); }
 static void requestKeyframe() { request(REC_KEYFRAME); }
+static void requestFiles()    { request(REC_FILES); }
+static bool requestWaiting()  { return uxQueueMessagesWaiting(recQueue) > 0; }
 
 static void startRecording() {
   if (isRecording) {
     Serial.println("INF: Already recording");
     return;
   }
+
+  logFilesAbort();   // recording comes before a download
 
   char base[16], date[24];
   gpsGetNames(base, sizeof(base), date, sizeof(date));
@@ -146,6 +151,9 @@ static void taskSDLog(void *pvParameters) {
           Serial.println("INF: Ignition on");
           if (resumeOnPower && !isRecording) startRecording();
           resumeOnPower = false;
+          break;
+        case REC_FILES:
+          logFilesService(isRecording, requestWaiting);
           break;
       }
       continue;
@@ -292,6 +300,7 @@ void setup() {
   Serial.println();
 
   recQueue = xQueueCreate(8, sizeof(RecRequest));
+  logFilesInit(requestFiles);
 
   // Initialize subsystems
   gpsInit();

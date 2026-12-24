@@ -12,6 +12,7 @@
 import { startDemo } from './demo.js';
 import { FIELDS, limits, save, nudge, resetLimits } from './limits.js';
 import { setRpm, testLamps, draw as drawTach } from './tach.js';
+import { logsState, logsOpen } from './logs.js';
 import { check, hideWarning, oilLimit, isRunning } from './warnings.js';
 
 const $ = id => document.getElementById(id);
@@ -221,7 +222,9 @@ function showRecording(rec) {
     $('rec-label').textContent = waiting ? (waiting.on ? 'Starting' : 'Stopping')
       : recording ? `Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Start';
   } else if (recording === null) $('rec-label').textContent = 'Start';
-  $('mark').disabled = recording !== true;
+  $('mark').hidden = recording !== true;
+  $('open-logs').hidden = recording === true;
+  logsState(recording);
   $('rec-info').textContent = recording === null ? 'Not connected'
     : recording ? `${rec.file}, ${rec.rows} rows, ${rec.kf} keyframes` : 'Not recording';
 }
@@ -256,8 +259,10 @@ $('mark').addEventListener('click', () => send('k', $('mark')));
 let lastFrame = null;
 function openView(name) {
   view = name;
-  for (const v of ['drive', 'peaks', 'setup']) $('view-' + v).hidden = v !== name;
+  for (const v of ['drive', 'peaks', 'logs', 'setup']) $('view-' + v).hidden = v !== name;
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name));
+  $('open-logs').setAttribute('aria-pressed', name === 'logs');
+  logsOpen(name === 'logs');
 }
 function showView(name) {
   openView(name);
@@ -265,6 +270,7 @@ function showView(name) {
   update(lastFrame);
 }
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => showView(b.dataset.view)));
+$('open-logs').addEventListener('click', () => showView('logs'));
 $('unset').addEventListener('click', () => showView('setup'));
 
 //----------------------------------------------------------------
