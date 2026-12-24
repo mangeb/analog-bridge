@@ -31,8 +31,9 @@
 // Coolant temp: placeholder linear (TODO: Steinhart-Hart for thermistor)
 #define AUX_COOLANT_F(v)   ((v) * 100.0f)
 
-// Oil pressure: 0.5-4.5V = 0-100 PSI linear sender
-#define AUX_OILP_PSI(v)    (((v) - 0.5f) * 25.0f)
+// Oil pressure: Ashcroft G2 sender, label says 0-150 psig = 0.5-4.5 V
+// Another sender: change 37.5 to (full-scale psi / 4)
+#define AUX_OILP_PSI(v)    (((v) - 0.5f) * 37.5f)
 
 // MAP: 1-bar sensor (0-5V = -14.7 to +14.7 inHg)
 #define AUX_MAP_INHG(v)    ((v) * 5.858f - 14.696f)

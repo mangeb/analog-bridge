@@ -65,6 +65,7 @@ analog-bridge/
 
 - Aux sensor voltage→unit conversions are placeholders — coolant and RPM need real calibration curves for your specific sensors
 - GPS date filename uses hardcoded timezone offset (-7)
+- The firmware does not fit an Uno: built with the real SD and IMU libraries it is about 6 KB over the 32 KB limit, before AltSoftSerial. Use a Mega.
 - AltSoftSerial on Uno claims pin 10 (PWM) which is also SD CS — may conflict; Mega uses Serial2 and avoids this
 - AltSoftSerial 80-byte RX buffer can overflow at 19200 baud between 80ms reads — some ISP2 packets may be dropped (acceptable at ~12Hz)
 
@@ -78,6 +79,10 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - New last column `isp2Stale` is 1 when the gauge chain has gone quiet, and AFR is logged as 0.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
+
+### Changed in firmware 1.2.1
+
+- Oil pressure now uses the 0-150 psi range printed on the Ashcroft sender. It assumed 0-100 psi, so logs read a third low. This assumes that sender is the one on the oil channel.
 
 ### Fixed (from CarDuino)
 - ~~`readISP2()` random data~~ → real ISP2 parser with header sync, LC-1 AFR, and aux channel decoding

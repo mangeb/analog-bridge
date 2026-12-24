@@ -57,7 +57,7 @@
  *
  *  Repository: github.com/mangeb/analog-bridge
  */
-#define FW_VERSION "1.2.0"
+#define FW_VERSION "1.2.1"
 
 #include <SPI.h>
 #include <SD.h>
@@ -558,8 +558,9 @@ static uint16_t      isp2RawAux[8] = {};   // last raw 10-bit values, for 'i'
 // Aux channel voltage-to-unit conversions (tune for your sensors)
 // TODO: Replace with actual thermistor curve (Steinhart-Hart or lookup table)
 #define AUX_COOLANT_F(v)   ((v) * 100.0)
-// TODO: Verify sender range — assumes 0.5-4.5V = 0-100 PSI linear
-#define AUX_OILP_PSI(v)    (((v) - 0.5) * 25.0)
+// Ashcroft G2 sender: label says 0-150 psig = 0.5-4.5 V on a 5 V supply.
+// If another sender is fitted, change 37.5 to (full-scale psi / 4).
+#define AUX_OILP_PSI(v)    (((v) - 0.5) * 37.5)
 // TODO: Verify MAP sensor model — assumes 1-bar (0-5V = -14.7 to +14.7)
 #define AUX_MAP_INHG(v)    ((v) * 5.858 - 14.696)
 
