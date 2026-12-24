@@ -9,7 +9,7 @@ Plug in USB, open the Arduino Serial Monitor at 115200 baud, and save what it pr
 | First lines | What it means |
 |---|---|
 | `INF: Debug Port - Configured` | Old CarDuino sketch. SD chip select is on pin 10, GPS runs at 9600, and the engine columns are random numbers |
-| `Analog Bridge  v1.x` and `Board: Mega 2560` | A build from this repo. Same pins as 1.3.1 |
+| `Analog Bridge  v1.x` and `Board: Mega 2560` | A build from this repo. Same pins as 1.3.2 |
 | Anything else | Stop and work out what it is first |
 
 ## 2. Back it up
@@ -32,7 +32,7 @@ The backup also holds the bootloader area, which can't be rewritten over USB, so
 
 ## 3. Pins
 
-| Signal | CarDuino sketch | Firmware 1.3.1 | Change needed |
+| Signal | CarDuino sketch | Firmware 1.3.2 | Change needed |
 |---|---|---|---|
 | Record button | D2, high when pressed | same | none |
 | Button LED | D3 | same | none |

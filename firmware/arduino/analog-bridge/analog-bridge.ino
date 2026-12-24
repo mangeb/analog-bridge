@@ -57,7 +57,7 @@
  *
  *  Repository: github.com/mangeb/analog-bridge
  */
-#define FW_VERSION "1.3.1"
+#define FW_VERSION "1.3.2"
 
 #include <SPI.h>
 #include <SD.h>
@@ -674,6 +674,8 @@ static void configureGPS() {
     sendUBX(UBX_CFG_RATE_5HZ, sizeof(UBX_CFG_RATE_5HZ));
     delay(50);
 
+    // Text buffered before the baud switch would pass for an answer
+    while (gpsRx.available()) gpsRx.read();
     if (gpsHeard(1500)) {
       DEBUG_PORT.println(F("INF: GPS OK, 115200 baud, 5Hz requested"));
       return;

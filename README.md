@@ -81,6 +81,10 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
 
+### Changed in firmware 1.3.2
+
+- GPS: the 9600 baud fallback added in 1.3.1 often did not start. Text buffered before the baud change was taken for an answer at 115200, so the log had no position. In the simulator, 1.3.1 failed at 4 of 6 GPS start times with no wire from D18, and 1.3.2 at none. With that wire fitted, both work.
+
 ### Changed in firmware 1.3.1
 
 Makes it easier to load onto a box wired for the old CarDuino sketches. Simulator only.
