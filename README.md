@@ -68,6 +68,17 @@ analog-bridge/
 - AltSoftSerial on Uno claims pin 10 (PWM) which is also SD CS — may conflict; Mega uses Serial2 and avoids this
 - AltSoftSerial 80-byte RX buffer can overflow at 19200 baud between 80ms reads — some ISP2 packets may be dropped (acceptable at ~12Hz)
 
+### Fixed in firmware 1.2.0 (Mega)
+
+Tested in an ATmega2560 simulator, not yet in the car.
+
+- GPS lost every fix at 115200 baud/5 Hz: the 64-byte UART buffer overflowed between reads. Both serial inputs now go through larger, interrupt-filled buffers.
+- One lost ISP2 byte logged a false row (AFR 57, 89 mph). Damaged or unexpected packets are now dropped and counted; type `i` to see the counts.
+- O2 percent (free air or very lean) was logged as AFR 10.4. It is now 0, meaning no reading.
+- New last column `isp2Stale` is 1 when the gauge chain has gone quiet, and AFR is logged as 0.
+- Magnetometer rows without a new sample held uninitialised values.
+- The I2C bus now times out instead of hanging the logger.
+
 ### Fixed (from CarDuino)
 - ~~`readISP2()` random data~~ → real ISP2 parser with header sync, LC-1 AFR, and aux channel decoding
 - ~~`firstGPSFix == 1`~~ → assignment `= 1`

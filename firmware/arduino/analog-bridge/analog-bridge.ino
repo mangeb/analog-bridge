@@ -50,14 +50,14 @@
  *    Change AXIS_FWD_IDX/SIGN, AXIS_RIGHT_IDX/SIGN, AXIS_DOWN_IDX/SIGN
  *    when the sensor board is mounted at a different orientation.
  *
- *  CSV output (25 columns):
+ *  CSV output (26 columns):
  *    time, lat, lon, speed, alt, dir, sats,
  *    accx/y/z, rotx/y/z, magx/y/z, imuTemp,
- *    afr, afr1, vss, map, oilp, coolant, gpsStale, keyframe
+ *    afr, afr1, vss, map, oilp, coolant, gpsStale, keyframe, isp2Stale
  *
  *  Repository: github.com/mangeb/analog-bridge
  */
-#define FW_VERSION "1.1.0"
+#define FW_VERSION "1.2.0"
 
 #include <SPI.h>
 #include <SD.h>
@@ -176,6 +176,83 @@ static void eraseCalibration() {
 #else
   #include <AltSoftSerial.h>
   AltSoftSerial isp2Serial;
+#endif
+
+//----------------------------------------------------------------
+// Buffered receive ports
+// The Arduino core gives each UART a 64-byte receive buffer. GPS at 115200
+// fills that in 5.5 ms and ISP2 in about 290 ms, so any SD write, debug print
+// or LED delay longer than that loses bytes. A 1 kHz timer interrupt moves
+// received bytes into larger buffers, whatever the main loop is doing.
+// It uses Timer0 compare A; millis() uses the overflow and is unaffected.
+//----------------------------------------------------------------
+template <uint16_t SIZE>
+class BufferedPort : public Stream {
+public:
+  explicit BufferedPort(Stream &source) : src(source) {}
+
+  // Called from the timer interrupt only
+  void pump() {
+    while (src.available() > 0) {
+      uint8_t b = src.read();
+      uint16_t next = (head + 1) % SIZE;
+      if (next == tail) { if (dropped < 0xFFFF) dropped++; }
+      else { buf[head] = b; head = next; }
+    }
+  }
+
+  int available() override {
+    uint8_t sreg = SREG; cli();
+    uint16_t n = (SIZE + head - tail) % SIZE;
+    SREG = sreg;
+    return n;
+  }
+  int read() override {
+    uint8_t sreg = SREG; cli();
+    int c = -1;
+    if (head != tail) { c = buf[tail]; tail = (tail + 1) % SIZE; }
+    SREG = sreg;
+    return c;
+  }
+  int peek() override {
+    uint8_t sreg = SREG; cli();
+    int c = (head != tail) ? buf[tail] : -1;
+    SREG = sreg;
+    return c;
+  }
+  size_t write(uint8_t b) override { return src.write(b); }
+  using Print::write;
+
+  uint16_t droppedBytes() {
+    uint8_t sreg = SREG; cli();
+    uint16_t n = dropped;
+    SREG = sreg;
+    return n;
+  }
+
+private:
+  Stream &src;
+  uint8_t buf[SIZE];
+  volatile uint16_t head = 0, tail = 0, dropped = 0;
+};
+
+#if defined(__AVR_ATmega2560__) || defined(__AVR_ATmega1280__)
+  static BufferedPort<768> gpsRx(gpsPort);    // ~320 ms of full 5 Hz NMEA
+  static BufferedPort<256> isp2Rx(isp2Serial);
+  #define SERIAL_PUMP 1
+  ISR(TIMER0_COMPA_vect) {
+    gpsRx.pump();
+    isp2Rx.pump();
+  }
+  static void startSerialPump() {
+    OCR0A = 0x80;
+    TIMSK0 |= _BV(OCIE0A);
+  }
+#else
+  // Uno: not enough SRAM for the buffers, read the ports directly
+  #define gpsRx  gpsPort
+  #define isp2Rx isp2Serial
+  static void startSerialPump() {}
 #endif
 
 //----------------------------------------------------------------
@@ -300,8 +377,9 @@ static void calibrateMag() {
   DEBUG_PORT.println(F("INF: You have 15 seconds. Rotate in all axes..."));
 
   while (millis() - start < duration) {
-    float mx, my, mz;
+    float mx = NAN, my = NAN, mz = NAN;
     mpu9250.readMagnetXYZ(&mx, &my, &mz);
+    if (isnan(mx)) { delay(10); continue; }  // no new sample yet
 
     if (mx < minV[0]) minV[0] = mx;
     if (mx > maxV[0]) maxV[0] = mx;
@@ -462,6 +540,20 @@ static int       isp2BytesRead    = 0;
 static int       isp2BytesExpected = 0;
 static unsigned long isp2LastByte = 0;     // timestamp of last byte received
 #define ISP2_TIMEOUT_MS  200               // resync if payload stalls this long
+#define ISP2_STALE_MS    500               // flag engine data after this long without a good packet
+
+// Sub-packets expected from the gauge chain. A packet that doesn't match is
+// dropped, because channels are identified only by position: one missing
+// gauge would otherwise shift every later value into the wrong column.
+// Change these if a device is added to or removed from the chain.
+#define ISP2_EXPECT_AUX  4
+#define ISP2_EXPECT_LC1  2
+
+static unsigned long isp2LastGood  = 0;    // millis() of last accepted packet
+static unsigned long isp2GoodCount = 0;
+static unsigned int  isp2BadFrames = 0;    // damaged in transit
+static unsigned int  isp2BadLayout = 0;    // intact, but not the expected devices
+static uint16_t      isp2RawAux[8] = {};   // last raw 10-bit values, for 'i'
 
 // Aux channel voltage-to-unit conversions (tune for your sensors)
 // TODO: Replace with actual thermistor curve (Steinhart-Hart or lookup table)
@@ -659,16 +751,19 @@ static void processGPSFix(const gps_fix &fix) {
     if (fix.valid.satellites)
       data.satellites = fix.satellites;
 
-    int localHour = (fix.dateTime.hours + UTC_OFFSET + 24) % 24;
+    // Shift the whole timestamp, so the date is local as well as the hour
+    NeoGPS::clock_t localSec = fix.dateTime;
+    localSec += (int32_t)UTC_OFFSET * 3600L;
+    NeoGPS::time_t local(localSec);
 
     sprintf(datebuf, "%02d/%02d/%02d %02d:%02d:%02d ",
-            fix.dateTime.date, fix.dateTime.month, fix.dateTime.year,
-            localHour, fix.dateTime.minutes, fix.dateTime.seconds);
+            local.date, local.month, local.year % 100,
+            local.hours, local.minutes, local.seconds);
     // Filename: DDHHMM — day(2), hour(2), minute(2) = 6 chars
     // With "_N.csv" suffix: "DDHHMM_N.csv" = 8.3 FAT compliant
     // Adding minutes eliminates same-hour filename collisions
     sprintf(filenameBuf, "%02d%02d%02d",
-            fix.dateTime.date, localHour, fix.dateTime.minutes);
+            local.date, local.hours, local.minutes);
 
 #ifdef GPS_DEBUG
     DEBUG_PORT.print(F("GPS Time: "));
@@ -700,7 +795,7 @@ static void readGPS() {
   long tm0 = millis();
 #endif
 
-  while (gps.available(gpsPort))
+  while (gps.available(gpsRx))
     processGPSFix(gps.read());
 
 #ifdef TIMING_DEBUG
@@ -727,7 +822,9 @@ static void readMPU9250() {
   Wire.beginTransmission(MPU9250_SLAVE_ADDRESS);
   Wire.write(MPU9250_ACCEL_XOUT_H);
   Wire.endTransmission(false);  // repeated start
-  Wire.requestFrom((uint8_t)MPU9250_SLAVE_ADDRESS, (uint8_t)14);
+  if (Wire.requestFrom((uint8_t)MPU9250_SLAVE_ADDRESS, (uint8_t)14) != 14) {
+    return;  // bus error: keep the last good values
+  }
   for (uint8_t i = 0; i < 14 && Wire.available(); i++) {
     buf[i] = Wire.read();
   }
@@ -758,12 +855,15 @@ static void readMPU9250() {
   // Magnetometer — separate AK8963 I2C device (0x0C)
   // Uses library call for data-ready check, overflow detection,
   // and factory calibration coefficient application
+  // The magnetometer updates at 8 Hz and the library leaves its outputs
+  // untouched when there is no new sample, so keep the previous reading.
+  static float rawMag[3] = {0, 0, 0};
   float chipMag[3];
-  mpu9250.readMagnetXYZ(&chipMag[0], &chipMag[1], &chipMag[2]);
+  mpu9250.readMagnetXYZ(&rawMag[0], &rawMag[1], &rawMag[2]);
   // Apply hard-iron and soft-iron calibration
-  chipMag[0] = (chipMag[0] - cal.magBias[0]) * cal.magScale[0];
-  chipMag[1] = (chipMag[1] - cal.magBias[1]) * cal.magScale[1];
-  chipMag[2] = (chipMag[2] - cal.magBias[2]) * cal.magScale[2];
+  chipMag[0] = (rawMag[0] - cal.magBias[0]) * cal.magScale[0];
+  chipMag[1] = (rawMag[1] - cal.magBias[1]) * cal.magScale[1];
+  chipMag[2] = (rawMag[2] - cal.magBias[2]) * cal.magScale[2];
 
   // --- Axis remap: chip frame → car frame ---
   // Car convention: X=forward, Y=right, Z=down
@@ -823,11 +923,13 @@ static void processISP2Data() {
       int lambda = ((hi & 0x3F) << 7) | (lo & 0x7F);
 
       if (lc1Idx < 4) {
-        if (func <= 1) {
-          // func 0: lambda valid, func 1: O2 level
+        if (func == 0) {
           afrVal[lc1Idx] = ((float)(lambda + 500) * (float)afrMult) / 10000.0;
         } else {
-          afrVal[lc1Idx] = 0.0; // calibrating/warming/error
+          // Not lambda: 1 = O2 percent (free air or very lean), 2-5 =
+          // calibrating/warming, 6 = sensor error. O2 percent run through the
+          // AFR formula reads about 10.4, a false rich, so log 0 = no reading.
+          afrVal[lc1Idx] = 0.0;
         }
       }
       lc1Idx++;
@@ -836,6 +938,7 @@ static void processISP2Data() {
       int raw = ((hi & 0x07) << 7) | (lo & 0x7F);
       if (auxIdx < 8) {
         auxV[auxIdx] = (float)raw / 1023.0 * 5.0;
+        isp2RawAux[auxIdx] = raw;
       }
       auxIdx++;
     }
@@ -844,6 +947,13 @@ static void processISP2Data() {
 
   isp2AuxCount = auxIdx;
   isp2Lc1Count = lc1Idx;
+
+  if (auxIdx != ISP2_EXPECT_AUX || lc1Idx != ISP2_EXPECT_LC1) {
+    isp2BadLayout++;
+    return;
+  }
+  isp2LastGood = millis();
+  isp2GoodCount++;
 
   // Map aux channels to SensorData (daisy-chain order)
   if (auxIdx >= 1) data.coolant = AUX_COOLANT_F(auxV[0]);
@@ -883,9 +993,16 @@ static void readISP2() {
     isp2State = ISP2_SYNC_HIGH;
   }
 
-  while (isp2Serial.available() > 0) {
-    byte b = isp2Serial.read();
+  while (isp2Rx.available() > 0) {
+    byte b = isp2Rx.read();
     isp2LastByte = millis();
+
+    // Only header bytes have the top bit set. One inside a payload means
+    // bytes were lost, so drop the packet and treat this byte as a new header.
+    if (isp2State == ISP2_READING_PAYLOAD && (b & 0x80)) {
+      isp2BadFrames++;
+      isp2State = ISP2_SYNC_HIGH;
+    }
 
     switch (isp2State) {
       case ISP2_SYNC_HIGH:
@@ -959,9 +1076,11 @@ static void openLogFile() {
   int index = 0;
   snprintf(fname, sizeof(fname), "%s_%d.csv", filenameBuf, index);
 
-  while (SD.exists(fname)) {
+  while (SD.exists(fname) && index < 99) {
     index++;
-    snprintf(fname, sizeof(fname), "%s_%d.csv", filenameBuf, index);
+    // The SD library only accepts 8.3 names: DDHHMM_9, then DDHHMM10
+    snprintf(fname, sizeof(fname), index < 10 ? "%s_%d.csv" : "%s%02d.csv",
+             filenameBuf, index);
   }
 
   DEBUG_PORT.print(F("INF: Opening log "));
@@ -971,11 +1090,16 @@ static void openLogFile() {
     strncpy(logFilename, fname, sizeof(logFilename) - 1);
     logFilename[sizeof(logFilename) - 1] = '\0';
     logFile.println(datebuf);
-    logFile.println(F("time,lat,lon,speed,alt,dir,sats,accx,accy,accz,rotx,roty,rotz,magx,magy,magz,imuTemp,afr,afr1,vss,map,oilp,coolant,gpsStale,keyframe"));
-    logFile.println(F("(s),(deg),(deg),(mph),(ft),(deg),(#),(g),(g),(g),(dps),(dps),(dps),(uT),(uT),(uT),(C),(afr),(afr),(mph),(inHgVac),(psig),(F),(flag),(#)"));
+    logFile.println(F("time,lat,lon,speed,alt,dir,sats,accx,accy,accz,rotx,roty,rotz,magx,magy,magz,imuTemp,afr,afr1,vss,map,oilp,coolant,gpsStale,keyframe,isp2Stale"));
+    logFile.println(F("(s),(deg),(deg),(mph),(ft),(deg),(#),(g),(g),(g),(dps),(dps),(dps),(uT),(uT),(uT),(C),(afr),(afr),(mph),(inHgVac),(psig),(F),(flag),(#),(flag)"));
     logFile.flush();
     lastFlush = millis();
   }
+}
+
+// True when the gauge chain has gone quiet or is sending unusable packets
+static bool isp2Stale() {
+  return isp2GoodCount == 0 || (millis() - isp2LastGood > ISP2_STALE_MS);
 }
 
 // Write a single data row to a Print target (Serial or File)
@@ -1007,11 +1131,13 @@ static void printRow(Print &out, float now) {
   out.print(',');
   // Keyframe column: 0 = normal row, N = keyframe marker number
   if (keyframePending) {
-    out.println(keyframeCount);
+    out.print(keyframeCount);
     keyframePending = false;
   } else {
-    out.println(0);
+    out.print(0);
   }
+  out.print(',');
+  out.println(isp2Stale() ? 1 : 0);
 }
 
 // Compact human-readable live debug output, rate-limited to 2Hz.
@@ -1082,6 +1208,12 @@ static void writeToLog() {
     // Keep lat/lon as last-known position for analysis
   } else {
     data.gpsStale = false;
+  }
+
+  // Don't log a frozen, healthy-looking AFR after the gauges stop talking
+  if (isp2Stale()) {
+    data.afr = 0.0;
+    data.afr1 = 0.0;
   }
 
   // Serial debug output (compile-time or runtime toggle)
@@ -1270,6 +1402,20 @@ static void handleSerial() {
         DEBUG_PORT.println(isp2Lc1Count);
         DEBUG_PORT.print(F("Aux channels: "));
         DEBUG_PORT.println(isp2AuxCount);
+        DEBUG_PORT.print(F("Raw aux (0-1023):"));
+        for (uint8_t i = 0; i < isp2AuxCount && i < 8; i++) {
+          DEBUG_PORT.print(' '); DEBUG_PORT.print(isp2RawAux[i]);
+        }
+        DEBUG_PORT.println();
+        DEBUG_PORT.print(F("Packets good/damaged/wrong layout: "));
+        DEBUG_PORT.print(isp2GoodCount); DEBUG_PORT.print('/');
+        DEBUG_PORT.print(isp2BadFrames); DEBUG_PORT.print('/');
+        DEBUG_PORT.println(isp2BadLayout);
+#ifdef SERIAL_PUMP
+        DEBUG_PORT.print(F("Bytes dropped gps/isp2: "));
+        DEBUG_PORT.print(gpsRx.droppedBytes()); DEBUG_PORT.print('/');
+        DEBUG_PORT.println(isp2Rx.droppedBytes());
+#endif
         DEBUG_PORT.print(F("AFR: ")); DEBUG_PORT.print(data.afr, 1);
         DEBUG_PORT.print(F(" AFR1: ")); DEBUG_PORT.println(data.afr1, 1);
         DEBUG_PORT.print(F("VSS: ")); DEBUG_PORT.print(data.vss, 1); DEBUG_PORT.print(F("mph"));
@@ -1423,12 +1569,18 @@ void setup() {
   configureGPS();
 
   isp2Serial.begin(19200);
+  startSerialPump();
   DEBUG_PORT.println(F("INF: ISP2 @ 19200"));
 
   setupSDCard();
   DEBUG_PORT.println(F("INF: SD card ready"));
 
-  if (mpu9250.begin()) {
+  bool imuFound = mpu9250.begin();
+#ifdef WIRE_HAS_TIMEOUT
+  // Without this, one noise hit on SDA/SCL can hang the logger until reset
+  Wire.setWireTimeout(3000, true);
+#endif
+  if (imuFound) {
     mpu9250Ready = true;
     DEBUG_PORT.println(F("INF: MPU9250 OK"));
 
@@ -1463,15 +1615,13 @@ void loop() {
   processLed();
   processButtons();
 
-  // Drain ISP2 serial buffer every iteration to prevent overflow.
-  // At 19200 baud the 64-byte hardware buffer fills in ~267ms;
-  // calling only at 80ms intervals risks drops during busy loops.
+  // Parse whatever the serial pump has buffered since the last pass
   readISP2();
+  readGPS();
 
   if ((long)(millis() - nextSample) >= 0) {
     nextSample += SAMPLE_INTERVAL;  // Fixed interval, no drift
     readMPU9250();
-    readGPS();
     writeToLog();
   }
 }
