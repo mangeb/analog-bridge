@@ -99,3 +99,37 @@ test('no gear is guessed without RPM or without speed', () => {
   assert.match(Core.gears({ ...l, ch: { rpm: l.ch.rpm } }, car).why, /no usable speed/); assert.match(Core.gears({ ...l, ch: { speed: l.ch.speed } }, car).why, /no RPM/);
 });
 test('tire sizes', () => { near(Core.tireFeet('235/70R15'), 7.317, .005); near(Core.tireFeet('28'), 7.33, .005); assert.ok(Number.isNaN(Core.tireFeet('big'))); });
+test('good, caution and bad levels', () => {
+  const at = f => { const [l] = Core.parse(firmware(100, () => f)); return k => Array.from(Core.level(l, k, 50, T)); };
+  const flat = v => ({ afr: v, afr1: v + .01, map: -1, rpm: 3000 });
+  assert.deepEqual(at(flat(12.5))('afr1'), [1, 'on target']); assert.deepEqual(at(flat(13.3))('afr1'), [2, 'lean']); assert.deepEqual(at(flat(14.5))('afr1'), [3, 'lean']); assert.deepEqual(at(flat(11))('afr1'), [2, 'rich']);
+  assert.deepEqual(at({ oilp: 25, rpm: 3000 })('oilp'), [3, 'low']); assert.deepEqual(at({ oilp: 33, rpm: 3000 })('oilp'), [2, 'low']); assert.deepEqual(at({ oilp: 50, rpm: 3000 })('oilp'), [1, 'good']);
+  assert.deepEqual(at({ coolant: 260 })('oilt'), [3, 'hot']); assert.deepEqual(at({ coolant: 145 })('oilt'), [2, 'cold']); assert.deepEqual(at({ coolant: 205 })('oilt'), [1, 'good']);
+});
+
+// ── Circuits, comparing, notes and the AI package
+const steady = f => Core.parse(firmware(600, i => ({ map: -14, rpm: 2600, ...f(i) })), 'a.csv')[0];
+test('circuits follow the limits, and a quick throttle opening is tip-in', () => {
+  const L = Core.defaultLimits(), state = f => steady(() => f).state[300];
+  assert.equal(state({ map: -12, rpm: 800, speed: 0 }), 'idle'); assert.equal(state({ rpm: 1800 }), 'slot'); assert.equal(state({}), 'light'); assert.equal(state({ map: -8 }), 'mod');
+  assert.equal(state({ map: -4 }), 'heavy'); assert.equal(state({ map: -1 }), 'wot'); assert.equal(state({ map: -21 }), 'decel');
+  const stab = steady(i => ({ map: i < 300 ? -14 : -1 })); assert.equal(stab.state[305], 'pump'); assert.equal(stab.state[400], 'wot'); assert.equal(stab.full[305], 1);
+  assert.equal(Core.classify(steady(() => ({ map: -4 })), { ...L, loadVac: 3.5 }).state[300], 'mod');
+});
+test('compare says closer, further, the same or too little data', () => {
+  const verdict = (x, y, extra) => { const at = v => i => ({ afr: v + wob(i), afr1: v + wob(i, 1.3), ...extra }); return Core.compare(steady(at(x)), steady(at(y)), T, 'both').find(r => r.state === 'light'); };
+  assert.equal(verdict(12.4, 13.6).verdict, 'closer'); assert.equal(verdict(14.4, 16).verdict, 'further'); assert.equal(verdict(14.3, 14.6).verdict, 'same'); near(verdict(12.4, 13.6).change, 1.2);
+  assert.equal(verdict(12.4, 13.6, { coolant: 120 }).verdict, 'thin', 'cold running is left out');
+  assert.equal(Core.compare(steady(() => ({})), steady(() => ({})), T, 'both').find(r => r.state === 'wot').verdict, 'thin');
+});
+test('notes are saved in the file and come back', () => {
+  const log = steady(() => ({})); log.setup = 'Jets 80, "pink" cam\nsecond line'; log.comments = [{ t: 10, text: 'bog, "flat"\nhere' }, { t: 40, text: 'later' }];
+  const [all] = Core.parse(Core.toCSV(log), 'b.csv'); assert.equal(all.setup, log.setup); assert.equal(all.comments.length, 2); assert.equal(all.comments[0].text, log.comments[0].text); near(all.comments[0].t, 10); assert.equal(all.n, log.n); near(all.ch.vac[100], 14); near(all.lat[100], log.lat[100], 1e-6);
+  const i = Core.at(log, 5), [part] = Core.parse(Core.toCSV(log, i, Core.at(log, 20)), 'c.csv'); assert.equal(part.comments.length, 1); near(part.comments[0].t, 5, .1);
+});
+test('the AI package has the question, notes and comparison, and no position', () => {
+  const log = steady(() => ({})), before = steady(i => ({ afr: 12 + wob(i), afr1: 12 + wob(i, 1.3) })); log.setup = 'New jets'; log.comments = [{ t: 10, text: 'bog here' }]; before.setup = 'Old jets';
+  const s = Core.pack({ log, before, targets: T, car: Core.defaultCar(), build: 'a car', question: 'Too rich?' });
+  for (const w of ['Too rich?', 'New jets', 'Old jets', 'bog here', 'Primary main jets', 'closer to target']) assert.ok(s.includes(w), w);
+  assert.doesNotMatch(s, /37\.7|-122\.4|\blat\b|NaN|undefined/);
+});
