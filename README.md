@@ -83,7 +83,7 @@ Tested in an ATmega2560 simulator, not yet in the car.
 
 ### ESP32-S3 firmware 2.3.0
 
-The phone page is now **Analog Bridge Dash**. It works upright or sideways, with a shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen.
+The phone page is now **Analog Bridge Dash**. It works upright or sideways, with a shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen. The meter has a trail of the last 4 seconds and an outline of the peak in every direction.
 
 - **The shift point and warning limits are placeholders.** The dash says "Limits not set" until they are accepted in Setup. They are saved per phone, not in the logger.
 - The tach's red zone starts at the redline, 6000 rpm by default because Magnus thinks the rev limiter is set there. The shift point is the blue mark, 5500 by default.

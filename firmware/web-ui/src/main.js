@@ -13,6 +13,7 @@ import { startDemo } from './demo.js';
 import { FIELDS, limits, save, nudge, resetLimits } from './limits.js';
 import { setRpm, testLamps, draw as drawTach } from './tach.js';
 import { logsState, logsOpen } from './logs.js';
+import { addG, drawG, resetG } from './gmeter.js';
 import { check, hideWarning, oilLimit, isRunning } from './warnings.js';
 
 const $ = id => document.getElementById(id);
@@ -89,9 +90,6 @@ const PEAKS = [
   ['temp', () => 'Hottest oil', '°F', 0, Math.max],
   ['oil', () => `Lowest oil above ${limits.oilRpm} rpm`, 'psi', 0, Math.min],
   ['lean', () => 'Leanest AFR under load', '', 1, Math.max],
-  ['accel', () => 'Acceleration', 'g', 2, Math.max],
-  ['brake', () => 'Braking', 'g', 2, Math.max],
-  ['side', () => 'Cornering', 'g', 2, Math.max],
 ];
 let peaks = {};
 const peakCells = {};
@@ -110,33 +108,7 @@ function showPeaks() {
     peakCells[key][1].textContent = `${fmt(peaks[key], digits)} ${unit}`;
   }
 }
-$('peaks-reset').addEventListener('click', () => { peaks = {}; showPeaks(); });
-
-function drawG(ax, ay) {
-  const c = $('g-canvas'), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
-  if (!w || !h) return;
-  c.width = Math.round(w * dpr);
-  c.height = Math.round(h * dpr);
-  const g = c.getContext('2d'), css = getComputedStyle(document.documentElement);
-  g.scale(dpr, dpr);
-  const cx = w / 2, cy = h / 2, scale = (Math.min(w, h) / 2 - 12) / 1.2; // 1.2 g to the edge
-  g.strokeStyle = css.getPropertyValue('--line');
-  g.lineWidth = 2;
-  g.beginPath();
-  g.moveTo(cx - 1.2 * scale, cy); g.lineTo(cx + 1.2 * scale, cy);
-  g.moveTo(cx, cy - 1.2 * scale); g.lineTo(cx, cy + 1.2 * scale);
-  g.stroke();
-  for (const r of [0.5, 1]) { g.beginPath(); g.arc(cx, cy, r * scale, 0, 7); g.stroke(); }
-  g.fillStyle = css.getPropertyValue('--dim');
-  g.font = '500 15px "Nova Dash", sans-serif';
-  g.fillText('0.5', cx + 4, cy - 0.5 * scale - 4);
-  g.fillText('1 g', cx + 4, cy - scale - 4);
-  if (!known(ax) || !known(ay)) return;
-  // right on screen = to the right, up = forward
-  const far = Math.max(1, Math.hypot(ax, ay) / 1.2);
-  g.fillStyle = css.getPropertyValue('--ink');
-  g.beginPath(); g.arc(cx + ay / far * scale, cy - ax / far * scale, 11, 0, 7); g.fill();
-}
+$('peaks-reset').addEventListener('click', () => { peaks = {}; resetG(); drawG(); showPeaks(); });
 
 //----------------------------------------------------------------
 // One frame from the logger, or null when there is no current data
@@ -194,12 +166,10 @@ function update(d) {
     peak('temp', r.temp);
     if (r.rpm >= limits.oilRpm) peak('oil', r.oil);
     if (isRunning(r.rpm) && r.vac < limits.load) for (const a of afr) if (a > 0) peak('lean', a);
-    peak('accel', Math.max(0, imu.ax));
-    peak('brake', Math.max(0, -imu.ax));
-    peak('side', Math.abs(imu.ay));
   }
+  addG(imu?.ax, imu?.ay);
   if (view === 'peaks') {
-    drawG(imu?.ax, imu?.ay);
+    drawG();
     $('g-lat').textContent = fmt(imu && Math.abs(imu.ay), 2);
     $('g-fwd').textContent = fmt(imu?.ax, 2);
     showPeaks();
