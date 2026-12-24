@@ -137,6 +137,7 @@ nav button[aria-pressed=true] { color: var(--ink); box-shadow: inset 0 -4px var(
 /* ── Setup ── */
 #view-setup { overflow-y: auto; padding: 8px 14px 24px; -webkit-overflow-scrolling: touch; }
 #view-setup > * { max-width: 640px; margin: 0 auto 22px; }
+#view-setup h1 { font-size: 30px; line-height: 1.2; margin-bottom: 12px; }
 #view-setup h2, summary { font-size: 22px; font-weight: 700; line-height: 1.5; }
 summary { min-height: 46px; cursor: pointer; }
 #view-setup p { color: var(--dim); margin: 6px 0; }

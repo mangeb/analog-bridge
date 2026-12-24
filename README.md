@@ -83,7 +83,7 @@ Tested in an ATmega2560 simulator, not yet in the car.
 
 ### ESP32-S3 firmware 2.3.0
 
-New phone dash, upright or sideways: shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen.
+The phone page is now **Analog Bridge Dash**. It works upright or sideways, with a shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen.
 
 - **The shift point and warning limits are placeholders.** The dash says "Limits not set" until they are accepted in Setup. They are saved per phone, not in the logger.
 - Low oil has a second, higher limit above a set RPM. Lean only warns under load (low vacuum), because lean cruise and overrun are normal. A lost AFR reading under load also warns.
