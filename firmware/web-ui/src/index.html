@@ -2,216 +2,96 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>Analog Bridge</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <!-- Opened from the Home Screen, the dash fills the phone without browser bars -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="Nova dash" />
+  <title>Nova dash</title>
   <link rel="stylesheet" href="./style.css" />
 </head>
-<body class="bg-slate-950 text-slate-200 min-h-screen font-sans antialiased select-none">
-
-  <!-- Status Bar -->
-  <header class="sticky top-0 z-10 bg-slate-900/90 backdrop-blur border-b border-slate-800 px-3 py-2 flex items-center justify-between text-xs">
-    <div class="flex items-center gap-2">
-      <span id="ws-dot" class="w-2 h-2 rounded-full bg-red-500 transition-colors"></span>
-      <span id="ws-status" class="text-slate-500">Connecting...</span>
-    </div>
-    <div class="flex items-center gap-3">
-      <span id="rec-badge" class="hidden px-2 py-0.5 rounded bg-red-600 text-white font-bold tracking-wider animate-pulse">REC</span>
-      <span id="gps-sats" class="text-slate-500">0 sat</span>
-      <span id="heap" class="text-slate-600"></span>
-    </div>
-  </header>
+<body>
+  <div id="shift" aria-hidden="true"></div>
 
   <!-- Always visible while the numbers are not from the car -->
-  <div id="demo-banner" class="hidden bg-amber-500 text-slate-950 text-center text-sm font-bold py-2">
-    DEMO: these numbers are made up, not from the car
+  <div id="demo-banner" hidden>DEMO: these numbers are made up, not from the car</div>
+
+  <div id="status">
+    <span id="link"><i></i><span id="link-text">Connecting</span></span>
+    <button id="unset" type="button" hidden>Limits not set</button>
+    <span id="gps">GPS --</span>
   </div>
 
-  <main class="max-w-lg mx-auto px-3 py-4 space-y-3">
-
-    <!-- AFR (most important — first) -->
-    <section id="afr-card" class="gauge-card">
-      <div class="gauge-label">Air / Fuel Ratio</div>
-      <div id="afr-avg-val" class="gauge-value afr-stoich">--</div>
-      <div class="flex justify-center gap-6 mt-2 text-xs text-slate-500 font-mono">
-        <span>B1: <span id="afr1-val" class="text-slate-400">--</span></span>
-        <span>B2: <span id="afr2-val" class="text-slate-400">--</span></span>
-      </div>
+  <main id="view-drive" class="view">
+    <section id="tach">
+      <canvas id="tach-canvas"></canvas>
+      <p><b id="rpm">--</b> <span>rpm</span></p>
     </section>
-
-    <!-- Oil pressure + temperature (critical alarms) -->
-    <section class="grid grid-cols-2 gap-3">
-      <div id="oil-card" class="gauge-card">
-        <div class="gauge-label">Oil Pressure</div>
-        <div id="oil-val" class="gauge-value">--</div>
-        <div class="gauge-unit">psi</div>
-      </div>
-      <div id="clt-card" class="gauge-card">
-        <div class="gauge-label">Oil Temp</div>
-        <div id="clt-val" class="gauge-value">--</div>
-        <div class="gauge-unit">&deg;F</div>
-        <div class="text-xs text-slate-600 font-mono mt-1"><span id="clt-c-val">--</span>&deg;C</div>
-      </div>
+    <section id="speed">
+      <p><b id="spd">--</b> <span id="spd-unit">mph</span></p>
+      <button id="plate" type="button" hidden><b id="plate-title"></b><span id="plate-text"></span></button>
     </section>
-
-    <!-- RPM + vacuum -->
-    <section class="grid grid-cols-2 gap-3">
-      <div class="gauge-card">
-        <div class="gauge-label">RPM</div>
-        <div id="rpm-val" class="gauge-value text-3xl">--</div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">Vacuum</div>
-        <div id="map-val" class="gauge-value text-3xl">--</div>
-        <div class="gauge-unit">"Hg</div>
-      </div>
-    </section>
-
-    <!-- Speed (VSS + GPS combined) -->
-    <section>
-      <div class="gauge-card">
-        <div class="gauge-label">Speed</div>
-        <div id="gps-spd-val" class="gauge-value text-3xl">--</div>
-        <div class="gauge-unit">mph (GPS)</div>
-        <div class="text-xs text-slate-600 font-mono mt-1">VSS: <span id="vss-val">--</span> mph</div>
-      </div>
-    </section>
-
-    <!-- G-Force -->
-    <section class="gauge-card">
-      <div class="gauge-label">G-Force</div>
-      <div class="flex items-center justify-center gap-4">
-        <canvas id="g-canvas" width="140" height="140" class="rounded-lg"></canvas>
-        <div class="text-sm space-y-1">
-          <div>Lat: <span id="g-lat" class="font-mono">0.00</span>g</div>
-          <div>Fwd: <span id="g-fwd" class="font-mono">0.00</span>g</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Recording Controls (prominent) -->
-    <section class="grid grid-cols-3 gap-3">
-      <button class="rec-btn cmd-btn" data-cmd="r">
-        <span class="rec-icon">&#9210;</span>
-        <span class="rec-label">Start</span>
-        <span class="rec-key">r</span>
-      </button>
-      <button class="rec-btn cmd-btn" data-cmd="s">
-        <span class="rec-icon">&#9209;</span>
-        <span class="rec-label">Stop</span>
-        <span class="rec-key">s</span>
-      </button>
-      <button class="rec-btn cmd-btn" data-cmd="k">
-        <span class="rec-icon">&#9873;</span>
-        <span class="rec-label">Keyframe</span>
-        <span class="rec-key">k</span>
-      </button>
-    </section>
-
-    <!-- Recording Info -->
-    <div id="rec-info" class="hidden gauge-card text-xs">
-      <div class="flex justify-between">
-        <span>File: <span id="rec-file" class="font-mono">--</span></span>
-        <span><span id="rec-rows">0</span> rows</span>
-      </div>
-      <div class="flex justify-between mt-1">
-        <span>Duration: <span id="rec-dur">0.0</span>s</span>
-        <span>Keyframes: <span id="rec-kf">0</span></span>
-      </div>
-    </div>
-
-    <!-- IMU Detail (collapsible) -->
-    <details class="gauge-card">
-      <summary class="gauge-label cursor-pointer">IMU Detail</summary>
-      <div class="grid grid-cols-3 gap-2 mt-2 text-xs font-mono">
-        <div>Acc X: <span id="imu-ax">--</span></div>
-        <div>Acc Y: <span id="imu-ay">--</span></div>
-        <div>Acc Z: <span id="imu-az">--</span></div>
-        <div>Gyr X: <span id="imu-gx">--</span></div>
-        <div>Gyr Y: <span id="imu-gy">--</span></div>
-        <div>Gyr Z: <span id="imu-gz">--</span></div>
-        <div>Mag X: <span id="imu-mx">--</span></div>
-        <div>Mag Y: <span id="imu-my">--</span></div>
-        <div>Mag Z: <span id="imu-mz">--</span></div>
-        <div class="col-span-3">IMU Temp: <span id="imu-tmp">--</span>&deg;C</div>
-      </div>
-    </details>
-
-    <!-- Serial Commands -->
-    <details class="gauge-card" id="cmd-panel">
-      <summary class="gauge-label cursor-pointer">Commands</summary>
-      <div class="mt-3 space-y-3">
-        <!-- Display -->
-        <div class="cmd-group">
-          <div class="cmd-group-label">Display</div>
-          <div class="grid grid-cols-2 gap-3">
-            <button class="rec-btn cmd-btn" data-cmd="d">
-              <span class="rec-icon">&#9881;</span>
-              <span class="rec-label">Debug stream</span>
-              <span class="rec-key">d</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="p">
-              <span class="rec-icon">&#128247;</span>
-              <span class="rec-label">Snapshot</span>
-              <span class="rec-key">p</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="v">
-              <span class="rec-icon">&#9432;</span>
-              <span class="rec-label">System status</span>
-              <span class="rec-key">v</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="i">
-              <span class="rec-icon">&#9041;</span>
-              <span class="rec-label">ISP2 diag</span>
-              <span class="rec-key">i</span>
-            </button>
-          </div>
-        </div>
-        <!-- IMU Calibration -->
-        <div class="cmd-group">
-          <div class="cmd-group-label">IMU Calibration</div>
-          <div class="grid grid-cols-2 gap-3">
-            <button class="rec-btn cmd-btn" data-cmd="c">
-              <span class="rec-icon">&#8982;</span>
-              <span class="rec-label">Accel cal</span>
-              <span class="rec-key">c</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="m">
-              <span class="rec-icon">&#129517;</span>
-              <span class="rec-label">Mag cal</span>
-              <span class="rec-key">m</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="C">
-              <span class="rec-icon">&#128200;</span>
-              <span class="rec-label">Show cal</span>
-              <span class="rec-key">C</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="E">
-              <span class="rec-icon">&#128465;</span>
-              <span class="rec-label">Erase cal</span>
-              <span class="rec-key">E</span>
-            </button>
-          </div>
-        </div>
-        <!-- GPS & WiFi -->
-        <div class="cmd-group">
-          <div class="cmd-group-label">GPS / WiFi</div>
-          <div class="grid grid-cols-2 gap-3">
-            <button class="rec-btn cmd-btn" data-cmd="g">
-              <span class="rec-icon">&#128752;</span>
-              <span class="rec-label">GPS reconfig</span>
-              <span class="rec-key">g</span>
-            </button>
-            <button class="rec-btn cmd-btn" data-cmd="w">
-              <span class="rec-icon">&#128246;</span>
-              <span class="rec-label">WiFi status</span>
-              <span class="rec-key">w</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </details>
-
+    <!-- The six gauge tiles are added by main.js -->
   </main>
+
+  <main id="view-peaks" class="view" hidden>
+    <section id="gmeter">
+      <canvas id="g-canvas"></canvas>
+      <p>Side <b id="g-lat">--</b> g</p>
+      <p>Forward <b id="g-fwd">--</b> g</p>
+    </section>
+    <section id="peak-list">
+      <dl id="peaks"></dl>
+      <button id="peaks-reset" type="button">Reset peaks</button>
+    </section>
+  </main>
+
+  <main id="view-setup" class="view" hidden>
+    <section>
+      <h2>Shift light and warnings</h2>
+      <p id="limits-note"></p>
+      <div id="limits"></div>
+      <div class="row">
+        <button id="limits-ok" type="button">Use these limits</button>
+        <button id="limits-reset" type="button">Back to placeholders</button>
+        <button id="lamp" type="button">Test shift light</button>
+      </div>
+      <p>Saved on this phone. The gauges send about 12 readings a second, so set the shift point a little early.</p>
+    </section>
+    <section>
+      <h2>Screen</h2>
+      <div class="row">
+        <button id="mode-night" type="button">Night</button>
+        <button id="mode-day" type="button">Day</button>
+      </div>
+      <p id="wake-note">This page can't keep the phone awake. On an iPhone, set Settings &gt; Display &amp; Brightness &gt; Auto-Lock to Never while driving.</p>
+      <p>For full screen, use Share &gt; Add to Home Screen and open it from there.</p>
+    </section>
+    <section>
+      <h2>Recording</h2>
+      <p id="rec-info">Not recording</p>
+    </section>
+    <details>
+      <summary>Motion sensor</summary>
+      <div id="imu"></div>
+    </details>
+    <details>
+      <summary>Service commands</summary>
+      <p>Answers print on the logger's USB port, not on this screen.</p>
+      <div id="service" class="row"></div>
+    </details>
+  </main>
+
+  <footer>
+    <button id="rec" type="button"><i></i><span id="rec-label">Start</span></button>
+    <button id="mark" type="button">Keyframe</button>
+    <nav>
+      <button type="button" data-view="drive" aria-pressed="true">Drive</button>
+      <button type="button" data-view="peaks" aria-pressed="false">Peaks</button>
+      <button type="button" data-view="setup" aria-pressed="false">Setup</button>
+    </nav>
+  </footer>
 
   <script type="module" src="./main.js"></script>
 </body>

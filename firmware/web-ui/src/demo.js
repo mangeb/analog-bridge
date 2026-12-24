@@ -6,19 +6,17 @@
  *  WebSocket feed. Runs only with ?demo in the address or when the page is
  *  opened via file://, never in place of a lost connection.
  *
- *  Replay rate: 200ms (5Hz) matching WS_BROADCAST_MS.
- *  CSV sample rate: 80ms (12.5Hz), so we advance ~2 rows per tick.
+ *  Replay rate: 80ms (12.5Hz), one CSV row per tick, matching WS_BROADCAST_MS.
  */
 
 import { DEMO_CSV } from './demo-data.js';
+import { demoRpm } from './demo-rpm.js';
 
 let demoRows = null;
 let demoIdx = 0;
 let maxKf = 0;
 
-const REPLAY_MS = 200;    // 5Hz, matches WebSocket broadcast rate
-const CSV_MS = 80;         // 12.5Hz, sample rate in the CSV
-const SKIP = Math.round(REPLAY_MS / CSV_MS); // ~2-3 rows per tick
+const REPLAY_MS = 80;
 
 /**
  * Parse the CSV string into an array of WebSocket-format JSON objects.
@@ -62,12 +60,11 @@ function parseDemoData() {
         afr:  parseFloat(c[17]),
         afr1: parseFloat(c[18]),
         vss:  parseFloat(c[19]),
-        map:  parseFloat(c[20]),
+        map:  -parseFloat(c[20]), // the logger sends vacuum as negative
         oil:  parseFloat(c[21]),
         clt:  parseFloat(c[22]),
-        // The demo drive has no RPM column: idle, or roughly top gear
-        rpm:  parseFloat(c[21]) < 5 ? 0 : Math.max(800, parseFloat(c[3]) * 38),
       },
+      ign: parseFloat(c[21]) < 5 ? 12.4 : 14.1,
       rec: {
         on:   true,
         file: 'potrero_280_portola_demo.csv',
@@ -78,11 +75,14 @@ function parseDemoData() {
     });
   }
 
+  // Not in the demo CSV either
+  const rpm = demoRpm(rows.map(r => ({ mph: r.gps.spd, oil: r.eng.oil, vac: -r.eng.map })));
+  rows.forEach((r, i) => { r.eng.rpm = rpm[i]; });
   return rows;
 }
 
 /**
- * Start demo replay, calling updateFn with each frame at 5Hz.
+ * Start demo replay, calling updateFn with each frame at 12.5Hz.
  * Loops until the page is closed.
  */
 export function startDemo(updateFn) {
@@ -105,6 +105,6 @@ export function startDemo(updateFn) {
     row.rec.rows = demoIdx;
 
     updateFn(row);
-    demoIdx += SKIP;
+    demoIdx++;
   }, REPLAY_MS);
 }

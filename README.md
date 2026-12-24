@@ -30,7 +30,7 @@ Evolved from the **CarDuino** project (2020-2021). Bridges analog engine sensors
 | Target | Status | Notes |
 |--------|--------|-------|
 | Arduino (Uno/Mega) | Active — running in car | Original CarDuino platform |
-| ESP32-S3 | 2.1.0, emulator only | WiFi dashboard. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
+| ESP32-S3 | 2.2.0, dash tested in a browser only | WiFi dash. Wiring: `hardware/kicad/nova-logger-v2.pdf` |
 
 ## Log Format
 
@@ -80,6 +80,17 @@ Tested in an ATmega2560 simulator, not yet in the car.
 - New last column `isp2Stale` is 1 when the gauge chain has gone quiet, and AFR is logged as 0.
 - Magnetometer rows without a new sample held uninitialised values.
 - The I2C bus now times out instead of hanging the logger.
+
+### ESP32-S3 firmware 2.2.0
+
+New phone dash, upright or sideways: shift light across the top, tach band, large speed, and tiles for oil pressure, oil temperature, both AFRs, vacuum and battery. Peaks and the G meter are on a second screen.
+
+- **The shift point and warning limits are placeholders.** The dash says "Limits not set" until they are accepted in Setup. They are saved per phone, not in the logger.
+- Low oil has a second, higher limit above a set RPM. Lean only warns under load (low vacuum), because lean cruise and overrun are normal. A lost AFR reading under load also warns.
+- The logger now sends to the phone every 80 ms instead of 200, so the shift light sees every reading.
+- Readings go blank after 1 second without data. It was 3.
+- The page can't keep the phone awake: browsers only allow that over https. Set Auto-Lock to Never.
+- Tested in Chromium with a simulated logger. The firmware changes are the send interval, the version and the page itself, and were not compiled for the ESP32 or run on hardware.
 
 ### ESP32-S3 firmware 2.1.0
 
